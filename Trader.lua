@@ -1,0 +1,465 @@
+-- Milkshakson - Trader
+-- History of your trades with other players: what you gave, what you
+-- received, with whom, where and when.
+local ADDON, ns = ...
+local L = ns.L
+local Store = ns.Store
+
+local PREFIX = "|cff33ff99[Trader]|r "
+local W, H = 520, 400
+local ROW_H = 20
+
+local settings
+local frame, scroll, content, search, totals, empty
+local rows = {}
+local list = {}
+
+local function Money(c)
+    c = math.floor(math.abs(c or 0) + 0.5)
+    if GetCoinTextureString then return GetCoinTextureString(c) end
+    local g, s, cp = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+    local t = {}
+    if g > 0 then t[#t + 1] = g .. "g" end
+    if s > 0 then t[#t + 1] = s .. "s" end
+    if cp > 0 or #t == 0 then t[#t + 1] = cp .. "c" end
+    return table.concat(t, " ")
+end
+ns.Money = Money
+
+local function SignedMoney(c)
+    if (c or 0) > 0 then return "|cff40ff40+|r" .. Money(c) end
+    if (c or 0) < 0 then return "|cffff4040-|r" .. Money(c) end
+    return Money(0)
+end
+
+local function Ago(t)
+    local d = time() - (t or 0)
+    if d < 3600 then return L.AGO_MIN:format(math.max(1, math.floor(d / 60))) end
+    if d < 86400 then return L.AGO_H:format(math.floor(d / 3600)) end
+    return L.AGO_D:format(math.floor(d / 86400))
+end
+
+-- "2x [Linen Cloth], [Bolt] + 10s" (links when known).
+local function Side(items, money, plain)
+    local t = {}
+    for _, it in ipairs(items or {}) do
+        local name = plain and (it.name or L.UNKNOWN) or (it.link or it.name or L.UNKNOWN)
+        t[#t + 1] = ((it.n or 1) > 1 and (it.n .. "x ") or "") .. name
+    end
+    if (money or 0) > 0 then t[#t + 1] = Money(money) end
+    return #t > 0 and table.concat(t, ", ") or L.NOTHING
+end
+ns.Side = Side
+
+---------------------------------------------------------------------------
+-- Popups
+---------------------------------------------------------------------------
+local function Popups()
+    if not StaticPopupDialogs then return end
+    StaticPopupDialogs.MILKSHAKSON_TRADER_NOTE = {
+        text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
+        hasEditBox = true, maxLetters = 200, timeout = 0, whileDead = true, hideOnEscape = true,
+        OnShow = function(self, id)
+            local r = Store:Get(id)
+            local eb = self.editBox or self.EditBox
+            if eb then eb:SetText(r and r.note or ""); eb:HighlightText() end
+        end,
+        OnAccept = function(self, id)
+            local eb = self.editBox or self.EditBox
+            Store:SetNote(id, eb and eb:GetText() or "")
+        end,
+        EditBoxOnEnterPressed = function(self)
+            local p = self:GetParent()
+            Store:SetNote(p.data, self:GetText())
+            p:Hide()
+        end,
+    }
+    StaticPopupDialogs.MILKSHAKSON_TRADER_DELETE = {
+        text = "%s", button1 = YES or "Yes", button2 = NO or "No",
+        timeout = 0, whileDead = true, hideOnEscape = true,
+        OnAccept = function(_, id) Store:Delete(id) end,
+    }
+    StaticPopupDialogs.MILKSHAKSON_TRADER_CLEAR = {
+        text = "%s", button1 = YES or "Yes", button2 = NO or "No",
+        timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
+        OnAccept = function() Store:Clear(); print(PREFIX .. L.CLEARED) end,
+    }
+end
+
+local function EditNote(r)
+    if StaticPopup_Show then StaticPopup_Show("MILKSHAKSON_TRADER_NOTE", L.POPUP_NOTE:format(r.with or L.UNKNOWN), nil, r.id) end
+end
+local function AskDelete(r)
+    if StaticPopup_Show then
+        StaticPopup_Show("MILKSHAKSON_TRADER_DELETE",
+            L.POPUP_DELETE:format(r.with or L.UNKNOWN, date("%d/%m %H:%M", r.created or 0)), nil, r.id)
+    end
+end
+function ns:AskClear()
+    if StaticPopup_Show then StaticPopup_Show("MILKSHAKSON_TRADER_CLEAR", L.POPUP_CLEAR) end
+end
+
+local function RowMenu(owner, r)
+    if MenuUtil and MenuUtil.CreateContextMenu then
+        MenuUtil.CreateContextMenu(owner, function(_, root)
+            root:CreateTitle(r.with or L.UNKNOWN)
+            root:CreateButton(L.MENU_NOTE, function() EditNote(r) end)
+            root:CreateButton(L.MENU_DELETE, function() AskDelete(r) end)
+        end)
+    elseif IsShiftKeyDown and IsShiftKeyDown() then
+        AskDelete(r)
+    else
+        EditNote(r)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Export window (the chat can't be copied)
+---------------------------------------------------------------------------
+local exportFrame
+function ns:ShowExport()
+    if not exportFrame then
+        local f = CreateFrame("Frame", "MilkshaksonTraderExport", UIParent, "BackdropTemplate")
+        f:SetSize(600, 360)
+        f:SetPoint("CENTER")
+        f:SetFrameStrata("DIALOG")
+        if f.SetBackdrop then
+            f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+                insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+            f:SetBackdropColor(0, 0, 0, 0.92)
+        end
+        f:EnableMouse(true)
+        f:SetMovable(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        tinsert(UISpecialFrames, "MilkshaksonTraderExport")
+        local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        t:SetPoint("TOPLEFT", 10, -9)
+        f.title = t
+        local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 0, 0)
+        local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", 10, -30)
+        sf:SetPoint("BOTTOMRIGHT", -30, 10)
+        local eb = CreateFrame("EditBox", nil, sf)
+        eb:SetMultiLine(true)
+        eb:SetAutoFocus(false)
+        eb:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
+        eb:SetWidth(550)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+        sf:SetScrollChild(eb)
+        f.edit = eb
+        exportFrame = f
+    end
+    exportFrame.title:SetText(L.EXPORT_TITLE)
+    local text = Store:ExportCSV(Store:List(search and search:GetText() or ""))
+    exportFrame.edit:SetText(text)
+    exportFrame:Show()
+    exportFrame.edit:SetFocus()
+    exportFrame.edit:HighlightText()
+    return text
+end
+
+---------------------------------------------------------------------------
+-- History window
+---------------------------------------------------------------------------
+local function RowTooltip(row)
+    local r = row.rec
+    if not (r and GameTooltip) then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetText((r.with or L.UNKNOWN) .. (r.withRealm and r.withRealm ~= r.realm and ("-" .. r.withRealm) or ""))
+    GameTooltip:AddLine(L.WHEN:format(date("%d/%m/%Y %H:%M", r.created or 0), r.zone or L.UNKNOWN), 0.8, 0.8, 0.8)
+    if r.char then GameTooltip:AddLine(r.char, 0.6, 0.6, 0.6) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(L.GAVE, 1, 0.5, 0.5)
+    GameTooltip:AddLine("  " .. Side(r.gave, r.gaveMoney), 1, 1, 1, true)
+    GameTooltip:AddLine(L.GOT, 0.5, 1, 0.5)
+    GameTooltip:AddLine("  " .. Side(r.got, r.gotMoney), 1, 1, 1, true)
+    if r.service then
+        local s = r.service
+        local what = s.mine or s.theirs or L.UNKNOWN
+        if s.enchant then what = what .. " (" .. L.ENCHANT:format(s.enchant) .. ")" end
+        GameTooltip:AddLine(L.SERVICE:format(what), 0.6, 0.8, 1, true)
+    end
+    if r.note then GameTooltip:AddLine(L.NOTE:format(r.note), 1, 0.82, 0, true) end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(L.TIP_ROW, 0.5, 0.5, 0.5)
+    GameTooltip:Show()
+end
+
+local function GetRow(i)
+    local row = rows[i]
+    if row then return row end
+    row = CreateFrame("Button", nil, content)
+    row:SetHeight(ROW_H)
+    row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
+    row:SetPoint("RIGHT", content, "RIGHT", 0, 0)
+    row:RegisterForClicks("AnyUp")
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    row.when = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.when:SetPoint("LEFT", 4, 0)
+    row.when:SetWidth(70)
+    row.when:SetJustifyH("LEFT")
+    row.who = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.who:SetPoint("LEFT", 76, 0)
+    row.who:SetWidth(90)
+    row.who:SetJustifyH("LEFT")
+    row.money = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.money:SetPoint("RIGHT", -4, 0)
+    row.money:SetWidth(90)
+    row.money:SetJustifyH("RIGHT")
+    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", 170, 0)
+    row.text:SetPoint("RIGHT", row.money, "LEFT", -6, 0)
+    row.text:SetJustifyH("LEFT")
+    row.text:SetWordWrap(false)
+    row:SetScript("OnEnter", RowTooltip)
+    row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    row:SetScript("OnClick", function(self, button)
+        if button == "RightButton" and self.rec then RowMenu(self, self.rec) end
+    end)
+    rows[i] = row
+    return row
+end
+
+local function Refresh()
+    if not (frame and frame:IsShown()) then return end
+    local filter = search:GetText() or ""
+    list = Store:List(filter)
+    for i, r in ipairs(list) do
+        local row = GetRow(i)
+        row.rec = r
+        row.when:SetText(date("%d/%m %H:%M", r.created or 0))
+        row.who:SetText(r.with or L.UNKNOWN)
+        local items = {}
+        local gave, got = Side(r.gave, 0), Side(r.got, 0)
+        if gave ~= L.NOTHING then items[#items + 1] = "|cffff8080>|r " .. gave end
+        if got ~= L.NOTHING then items[#items + 1] = "|cff80ff80<|r " .. got end
+        if r.service then items[#items + 1] = "|cff99ccff*|r " .. (r.service.enchant or r.service.mine or r.service.theirs or "") end
+        if r.note then items[#items + 1] = "|cffffd100" .. r.note .. "|r" end
+        row.text:SetText(table.concat(items, "  "))
+        row.money:SetText(SignedMoney((r.gotMoney or 0) - (r.gaveMoney or 0)))
+        row:Show()
+    end
+    for i = #list + 1, #rows do rows[i]:Hide(); rows[i].rec = nil end
+    content:SetHeight(math.max(1, #list * ROW_H))
+    empty:SetText(#list == 0 and (filter ~= "" and L.EMPTY_FILTER or L.EMPTY) or "")
+    local t = Store:Totals(list)
+    totals:SetText(L.TOTALS:format(t.n, Money(t.gotMoney), Money(t.gaveMoney), SignedMoney(t.net)))
+end
+ns.Refresh = Refresh
+
+local function Place()
+    frame:ClearAllPoints()
+    if settings.point then
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", settings.point[1], settings.point[2])
+    else
+        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    end
+end
+
+local function Button(parent, text, w, onClick)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetSize(w, 20)
+    b:SetText(text)
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+local function Build()
+    frame = CreateFrame("Frame", "MilkshaksonTraderFrame", UIParent, "BackdropTemplate")
+    frame:SetSize(W, H)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetClampedToScreen(true)
+    if frame.SetBackdrop then
+        frame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        frame:SetBackdropColor(0, 0, 0, 0.85)
+    end
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local s = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local left, top = self:GetLeft(), self:GetTop()
+        if left and top then settings.point = { left * s, top * s } end
+        Place()
+    end)
+    frame:SetScript("OnShow", function() settings.shown = true; Refresh() end)
+    frame:SetScript("OnHide", function() settings.shown = false end)
+    tinsert(UISpecialFrames, "MilkshaksonTraderFrame")
+    frame:Hide()
+
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 10, -9)
+    title:SetText("Milkshakson - " .. L.TITLE)
+    frame.title = title
+
+    local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 0, 0)
+
+    local opts = Button(frame, L.OPTIONS, 80, function() ns:OpenOptions() end)
+    opts:SetPoint("TOPRIGHT", -30, -6)
+    local exp = Button(frame, L.EXPORT, 80, function() ns:ShowExport() end)
+    exp:SetPoint("RIGHT", opts, "LEFT", -4, 0)
+    frame.exportButton = exp
+
+    search = CreateFrame("EditBox", "MilkshaksonTraderSearch", frame, "SearchBoxTemplate")
+    search:SetSize(W - 28, 20)
+    search:SetPoint("TOPLEFT", 14, -32)
+    search:SetAutoFocus(false)
+    if type(search.Instructions) == "table" then search.Instructions:SetText(L.SEARCH) end
+    search:HookScript("OnTextChanged", function() Refresh() end)
+    search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+
+    scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 8, -58)
+    scroll:SetPoint("BOTTOMRIGHT", -28, 28)
+    content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(W - 40, 1)
+    scroll:SetScrollChild(content)
+
+    empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    empty:SetPoint("TOPLEFT", scroll, "TOPLEFT", 8, -8)
+    empty:SetPoint("RIGHT", scroll, "RIGHT", -8, 0)
+    empty:SetJustifyH("LEFT")
+
+    totals = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    totals:SetPoint("BOTTOMLEFT", 10, 9)
+    totals:SetPoint("RIGHT", -10, 0)
+    totals:SetJustifyH("LEFT")
+
+    Place()
+end
+
+function ns:Toggle(show)
+    if show == nil then show = not frame:IsShown() end
+    if show then frame:Show(); Refresh() else frame:Hide() end
+end
+
+---------------------------------------------------------------------------
+-- After a trade
+---------------------------------------------------------------------------
+function ns.OnTrade(rec)
+    if settings.chat then
+        print(PREFIX .. L.CHAT_TRADE:format(rec.with or L.UNKNOWN, Side(rec.gave, rec.gaveMoney), Side(rec.got, rec.gotMoney)))
+    end
+end
+
+---------------------------------------------------------------------------
+-- Item tooltip
+---------------------------------------------------------------------------
+local function AddItemLines(tt, itemID)
+    if not (settings and settings.tooltip and itemID) then return end
+    local s = Store:ItemStats(itemID)
+    if not s then return end
+    tt:AddLine(" ")
+    tt:AddLine(L.TIP_HEADER, 0.2, 1, 0.6)
+    if s.gave > 0 then tt:AddLine(L.TIP_GAVE:format(s.gaveN, s.gave), 1, 1, 1) end
+    if s.got > 0 then tt:AddLine(L.TIP_GOT:format(s.gotN, s.got), 1, 1, 1) end
+    local r = s.last
+    if r then
+        local fmt = s.lastSide == "gave" and L.TIP_LAST_GAVE or L.TIP_LAST_GOT
+        tt:AddLine(fmt:format(r.with or L.UNKNOWN, Ago(r.created)), 0.7, 0.7, 0.7)
+    end
+end
+ns.AddItemLines = AddItemLines
+
+local function HookTooltip()
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
+            if tt == GameTooltip or tt == ItemRefTooltip then AddItemLines(tt, data and data.id) end
+        end)
+    elseif GameTooltip and GameTooltip.HookScript then
+        GameTooltip:HookScript("OnTooltipSetItem", function(tt)
+            local _, link = tt:GetItem()
+            AddItemLines(tt, link and tonumber(link:match("item:(%d+)")))
+        end)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events / slash
+---------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("ADDON_LOADED")
+ev:SetScript("OnEvent", function(self, event, ...)
+    if event == "ADDON_LOADED" then
+        if ... ~= ADDON then return end
+        self:UnregisterEvent("ADDON_LOADED")
+        Store:Init()
+        settings = Store:Settings()
+        ns:ApplyLocale(settings.locale)
+        Build()
+        Popups()
+        HookTooltip()
+        Store:OnChange(function() Refresh() end)
+        for _, e in ipairs(ns.Capture.EVENTS) do pcall(self.RegisterEvent, self, e) end
+        ns:BuildOptions(settings)
+        if settings.shown then frame:Show() end
+    else
+        ns.Capture:OnEvent(event, ...)
+    end
+end)
+
+SLASH_MILKSHAKSONTRADER1 = "/tr"
+SLASH_MILKSHAKSONTRADER2 = "/mtr"
+SLASH_MILKSHAKSONTRADER3 = "/trader"
+SLASH_MILKSHAKSONTRADER4 = "/mtrader"
+SlashCmdList.MILKSHAKSONTRADER = function(msg)
+    msg = strtrim((msg or ""):lower())
+    if msg == "" or msg == "show" then
+        ns:Toggle()
+    elseif msg == "config" or msg == "options" then
+        ns:OpenOptions()
+    elseif msg == "export" or msg == "csv" then
+        ns:ShowExport()
+    elseif msg == "reset" then
+        settings.point = nil
+        Place()
+        print(PREFIX .. L.RESET)
+    elseif msg == "clear" then
+        ns:AskClear()
+    elseif msg == "status" then
+        local db = Store:DB()
+        print(PREFIX .. L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
+    elseif msg == "probe" then
+        local ok, missing = ns.Capture:Probe()
+        print(PREFIX .. L.PROBE_OK:format(#ok, table.concat(ok, ", ")))
+        print(PREFIX .. L.PROBE_MISSING:format(#missing, #missing > 0 and table.concat(missing, ", ") or "-"))
+    elseif msg:match("^lang") then
+        local arg = strtrim(msg:sub(5))
+        local available = table.concat(ns:AvailableLocales(), ", ")
+        if arg == "" or arg == "auto" then
+            settings.locale = nil
+            local code = ns:ApplyLocale(nil)
+            print(PREFIX .. L.LANG_AUTO:format(ns.Locales[code]._name, code))
+        else
+            local code
+            for c in pairs(ns.Locales) do if c:lower() == arg then code = c end end
+            if code then
+                settings.locale = code
+                ns:ApplyLocale(code)
+                print(PREFIX .. L.LANG_SET:format(ns.Locales[code]._name, code))
+            else
+                print(PREFIX .. L.LANG_UNKNOWN:format(arg, available))
+            end
+        end
+        Refresh()
+    else
+        print(PREFIX .. L.HELP1)
+        print(PREFIX .. L.HELP2)
+        print(PREFIX .. L.HELP3:format(table.concat(ns:AvailableLocales(), ", ")))
+    end
+end
+
+function MilkshaksonTrader_OnAddonCompartmentClick(_, button)
+    if button == "RightButton" then ns:OpenOptions() else ns:Toggle() end
+end

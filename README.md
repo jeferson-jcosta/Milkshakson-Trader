@@ -1,0 +1,38 @@
+# Milkshakson - Trader
+
+Keeps a history of your **trades with other players**: what you gave, what you received (items and money), with whom, where and when. One history for the whole account, all characters together.
+
+## How it works
+
+Trade normally. When the game says **Trade complete**, the trade is saved (cancelled trades are not). A summary is printed in the chat.
+
+- `/tr` opens the history: newest first, search by player, item, zone or note; totals (received, paid, net) for what is listed.
+- Hover a trade for every item, the zone, your character and the "will not be traded" slot (enchant services).
+- Right-click a trade: add a note ("sold the 20 linen") or delete it.
+- Item tooltips show how many times you gave / received the item and the last trade.
+- **Export**: the list (with the current search) as CSV, to paste into a spreadsheet.
+
+Only the game's own trade window is used. No other addon needed.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| `/tr` (also `/mtr`, `/trader`, `/mtrader`) | Show / hide |
+| `/tr config` | Options |
+| `/tr export` | CSV export window |
+| `/tr status` | How many trades are saved |
+| `/tr probe` | Checks which trade functions/events this game client has |
+| `/tr reset` | Reset the window position |
+| `/tr clear` | Delete the whole history (asks first) |
+| `/tr lang <code\|auto>` | Language |
+
+## Where the data is
+
+`WTF\Account\<account>\SavedVariables\Milkshakson-Trader.lua`. Removing the addon keeps it; deleting that file or the WTF folder loses it. Export or copy the file to keep a backup.
+
+The format is ready for an optional companion app that copies the history to a remote database: see [SYNC.md](SYNC.md).
+
+## License
+
+MIT

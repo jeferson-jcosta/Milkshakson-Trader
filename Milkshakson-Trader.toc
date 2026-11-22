@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: Milkshakson - Trader
+## Category: Milkshakson
+## Notes: History of your trades with other players: what you gave, what you received, with whom, where and when.
+## Notes-ptBR: Histórico das suas trocas com outros jogadores: o que você deu, o que recebeu, com quem, onde e quando.
+## Author: JJC
+## Version: 0.1.0
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## SavedVariables: MilkshaksonTraderDB
+## AddonCompartmentFunc: MilkshaksonTrader_OnAddonCompartmentClick
+
+Libs\MilkshaksonUI.lua
+
+# Locale system + English (required)
+Locales\Locales.lua
+Locales\enUS.lua
+
+# Language packs (optional)
+Locales\ptBR.lua
+
+Store.lua
+Capture.lua
+Trader.lua
+Options.lua

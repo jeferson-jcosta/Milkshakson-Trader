@@ -1,0 +1,8 @@
+# BigWigs packager / CurseForge: package the repo root as this addon folder
+package-as: Milkshakson-Trader
+ignore:
+  - .github
+  - .pkgmeta
+  - CHANGELOG.md
+  - SYNC.md
+  - assets
