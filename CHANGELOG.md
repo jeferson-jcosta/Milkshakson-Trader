@@ -1,5 +1,8 @@
 # Changelog - Milkshakson - Trader
 
+## Unreleased
+- Options: "Buy me a coffee" moved to the top of the page, highlighted, with PayPal and PIX buttons that show the link ready to copy (addons can't open the browser). Shared UI library v8.
+
 ## 0.1.0
 - First version (pilot): trades with other players are saved when the game confirms them (items with count, money both ways, the "will not be traded" slot, player, realm, zone, character, date).
 - History window: search, totals (received / paid / net), notes and delete from the right-click menu.
