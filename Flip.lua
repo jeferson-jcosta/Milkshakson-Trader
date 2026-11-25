@@ -1014,6 +1014,12 @@ local function Entries()
     end
     table.sort(entries, function(a, b) return (a.h.time or 0) > (b.h.time or 0) end)
     if panelTab == "list" then
+        -- only what is in the search list (bought ones first, to post)
+        wipe(entries)
+        for _, id in ipairs(settings.ahWatch) do
+            local h = settings.ahHold[id]
+            if h then entries[#entries + 1] = { kind = "hold", itemID = id, h = h } end
+        end
         for _, id in ipairs(settings.ahWatch) do
             if not settings.ahHold[id] then
                 local r = Evaluate(id)
@@ -1081,7 +1087,7 @@ function F:Render()
             row:Show()
             row.icon:SetTexture(Call("C_Item.GetItemIconByID", e.itemID) or 134400)
             row.btn:Show()
-            local showAdd = panelTab == "scan" and e.kind == "buy"
+            local showAdd = panelTab == "scan"   -- every row of the AH list, however it was found
             local watched = showAdd and F:IsWatched(e.itemID)
             row.add:SetShown(showAdd and not watched)
             row.inList:SetShown(showAdd and watched)
