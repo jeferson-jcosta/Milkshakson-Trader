@@ -6,6 +6,16 @@ local L = ns.L
 local Store = ns.Store
 
 local PREFIX = "|cff33ff99[Trader]|r "
+
+-- Messages: the chat, plus a "Trader" conversation in Milkshakson-Phone when it
+-- is installed (optional; the phone hides the game's chat window).
+local function Say(msg)
+    print(PREFIX .. msg)
+    if type(MilkshaksonPhone_AddonMessage) == "function" then
+        pcall(MilkshaksonPhone_AddonMessage, "Trader", msg, "Interface\\Icons\\INV_Misc_Coin_01")
+    end
+end
+ns.Say = Say
 local W, H = 520, 400
 local ROW_H = 20
 
@@ -82,7 +92,7 @@ local function Popups()
     StaticPopupDialogs.MILKSHAKSON_TRADER_CLEAR = {
         text = "%s", button1 = YES or "Yes", button2 = NO or "No",
         timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
-        OnAccept = function() Store:Clear(); print(PREFIX .. L.CLEARED) end,
+        OnAccept = function() Store:Clear(); Say(L.CLEARED) end,
     }
 end
 
@@ -349,7 +359,7 @@ end
 ---------------------------------------------------------------------------
 function ns.OnTrade(rec)
     if settings.chat then
-        print(PREFIX .. L.CHAT_TRADE:format(rec.with or L.UNKNOWN, Side(rec.gave, rec.gaveMoney), Side(rec.got, rec.gotMoney)))
+        Say(L.CHAT_TRADE:format(rec.with or L.UNKNOWN, Side(rec.gave, rec.gaveMoney), Side(rec.got, rec.gotMoney)))
     end
 end
 
@@ -420,35 +430,35 @@ end)
 function ns:ResetPosition()
     settings.point = nil
     Place()
-    print(PREFIX .. L.RESET)
+    Say(L.RESET)
 end
 
 function ns:Status()
     local db = Store:DB()
-    print(PREFIX .. L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
+    Say(L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
 end
 
 function ns:Probe()
     local ok, missing = ns.Capture:Probe()
-    print(PREFIX .. L.PROBE_OK:format(#ok, table.concat(ok, ", ")))
-    print(PREFIX .. L.PROBE_MISSING:format(#missing, #missing > 0 and table.concat(missing, ", ") or "-"))
+    Say(L.PROBE_OK:format(#ok, table.concat(ok, ", ")))
+    Say(L.PROBE_MISSING:format(#missing, #missing > 0 and table.concat(missing, ", ") or "-"))
 end
 
 function ns:ProbeAH(arg)
     ns.Auction:Probe(arg, function(p, live)
         local st = p.static
-        print(PREFIX .. L.PROBE_AH_API:format(#st.ok, #st.ok + #st.missing, #st.events, #st.events + #st.eventsMissing,
+        Say(L.PROBE_AH_API:format(#st.ok, #st.ok + #st.missing, #st.events, #st.events + #st.eventsMissing,
             st.cApi and #st.cApi or 0))
         if not live then
-            print(PREFIX .. L.PROBE_AH_CLOSED)
+            Say(L.PROBE_AH_CLOSED)
         else
             local n = live.commodityCount or live.itemCount or live.classicCount or 0
             local first = (live.commodityRows or live.itemRows or live.classicRows or {})[1]
             local price = type(first) == "table" and (first.unitPrice or first.buyoutAmount or first[10]) or nil
-            print(PREFIX .. L.PROBE_AH_LIVE:format(live.itemName or live.itemID, tostring(live.search),
+            Say(L.PROBE_AH_LIVE:format(live.itemName or live.itemID, tostring(live.search),
                 tostring(live.finished), n, price and Money(price) or "-"))
         end
-        print(PREFIX .. L.PROBE_AH_SAVED)
+        Say(L.PROBE_AH_SAVED)
     end)
 end
 
@@ -489,23 +499,23 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
         if arg == "" or arg == "auto" then
             settings.locale = nil
             local code = ns:ApplyLocale(nil)
-            print(PREFIX .. L.LANG_AUTO:format(ns.Locales[code]._name, code))
+            Say(L.LANG_AUTO:format(ns.Locales[code]._name, code))
         else
             local code
             for c in pairs(ns.Locales) do if c:lower() == arg then code = c end end
             if code then
                 settings.locale = code
                 ns:ApplyLocale(code)
-                print(PREFIX .. L.LANG_SET:format(ns.Locales[code]._name, code))
+                Say(L.LANG_SET:format(ns.Locales[code]._name, code))
             else
-                print(PREFIX .. L.LANG_UNKNOWN:format(arg, available))
+                Say(L.LANG_UNKNOWN:format(arg, available))
             end
         end
         Refresh()
     else
-        print(PREFIX .. L.HELP1)
-        print(PREFIX .. L.HELP2)
-        print(PREFIX .. L.HELP3:format(table.concat(ns:AvailableLocales(), ", ")))
+        Say(L.HELP1)
+        Say(L.HELP2)
+        Say(L.HELP3:format(table.concat(ns:AvailableLocales(), ", ")))
     end
 end
 

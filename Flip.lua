@@ -59,7 +59,7 @@ local watchFrame
 -- replacement (e.g. Milkshakson-Phone) the game's chat window is hidden.
 local panel
 local function Say(msg)
-    print(PREFIX .. msg)
+    if ns.Say then ns.Say(msg) else print(PREFIX .. msg) end
     if panel and panel.msg then
         panel.msg:SetText(msg)
         panel.msgAt = GetTime()
