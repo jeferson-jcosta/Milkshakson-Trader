@@ -146,9 +146,16 @@ local function Options(itemID)
         maxSpend = MaxSpend(), deposit = DepositFn(itemID) }
 end
 
+local function NonEmpty(v) if type(v) == "string" and v ~= "" then return v end end
+
+-- Item names: the game gives "" (not nil) for items it has not loaded yet;
+-- ask it to load them and show the name when GET_ITEM_INFO_RECEIVED arrives.
 local function ItemName(itemID)
-    return names[itemID] or Call("C_Item.GetItemNameByID", itemID) or Call("C_Item.GetItemInfo", itemID)
-        or ("item:" .. itemID)
+    local n = NonEmpty(names[itemID]) or NonEmpty(Call("C_Item.GetItemNameByID", itemID))
+        or NonEmpty(Call("C_Item.GetItemInfo", itemID))
+    if n then names[itemID] = n; return n end
+    Call("C_Item.RequestLoadItemDataByID", itemID)
+    return "item:" .. itemID
 end
 
 local function Evaluate(itemID)
@@ -316,7 +323,7 @@ local function ScanDone()
     wipe(results)
     for itemID, it in pairs(s.items) do
         if it.stack then
-            names[itemID] = names[itemID] or it.name
+            names[itemID] = NonEmpty(names[itemID]) or NonEmpty(it.name)
             local ladder = BuildLadder(it.prices)
             if #ladder >= 1 then Remember(itemID, ladder) end
             if #ladder >= 2 then
@@ -486,9 +493,9 @@ local function Bought()
         char = Call("UnitName", "player"), realm = Call("GetRealmName"), faction = Call("UnitFactionGroup", "player"),
         zone = Call("GetRealZoneText"),
         gave = {}, gaveMoney = q.total or r.cost,
-        got = { { item = q.itemID, name = r.name, n = q.qty } }, gotMoney = 0,
+        got = { { item = q.itemID, name = ItemName(q.itemID), n = q.qty } }, gotMoney = 0,
     })
-    local h = settings.ahHold[q.itemID] or { qty = 0, cost = 0, name = r.name }
+    local h = settings.ahHold[q.itemID] or { qty = 0, cost = 0, name = ItemName(q.itemID) }
     h.qty, h.cost, h.resale, h.time = h.qty + q.qty, h.cost + (q.total or r.cost), r.resale, time()
     settings.ahHold[q.itemID] = h
     print(PREFIX .. L.AH_BOUGHT:format(q.qty, r.name, Money(q.total or r.cost)))
@@ -1105,14 +1112,26 @@ function F:Render()
                 local bag = BagCount(e.itemID)
                 local price, under = F:PostPrice(e.itemID)
                 local per = h.qty > 0 and math.floor(h.cost / h.qty) or 0
-                row.name:SetText(h.name or ItemName(e.itemID))
-                row.line:SetText(L.AH_HOLD_LINE:format(h.qty, Money(per), bag, Money(price))
-                    .. (under and (" " .. L.AH_UNDER) or ""))
-                row.btn:SetText(L.AH_POST)
-                row.btn:SetEnabled(bag > 0)
+                local nm = ItemName(e.itemID)
+                if nm:find("^item:") and NonEmpty(h.name) then nm = h.name end
+                if not NonEmpty(h.name) and not nm:find("^item:") then h.name = nm end   -- sale mails match by name
+                row.name:SetText(nm)
+                local left = h.qty - (h.posted or 0) - (h.sold or 0)
+                if bag > 0 then
+                    row.line:SetText(L.AH_HOLD_LINE:format(h.qty, Money(per), bag, Money(price))
+                        .. (under and (" " .. L.AH_UNDER) or ""))
+                    row.btn:SetText(L.AH_POST)
+                    row.btn:SetEnabled(true)
+                else
+                    -- nothing to post: either on sale already or still in the mailbox
+                    row.line:SetText(((h.posted or 0) > 0 and left <= 0)
+                        and L.AH_HOLD_POSTED:format(h.posted, h.qty, h.sold or 0)
+                        or L.AH_HOLD_MAIL:format(h.qty, Money(per)))
+                    row.btn:Hide()
+                end
             else
                 local r = e.r
-                row.name:SetText(r.name)
+                row.name:SetText(ItemName(e.itemID))
                 row.line:SetText(L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
                     Money(r.profit), math.floor(r.pct + 0.5)))
                 row.btn:SetText(L.AH_BUY)
@@ -1120,6 +1139,33 @@ function F:Render()
             end
         end
     end
+end
+
+-- Hover: the game's item tooltip plus the prices the addon knows.
+function F:RowTooltip(owner, e)
+    if not e then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if GameTooltip.SetItemByID then GameTooltip:SetItemByID(e.itemID) else GameTooltip:SetText(ItemName(e.itemID)) end
+    local ladder = ladders[e.itemID]
+    local usual = settings.ahPrice[e.itemID]
+    GameTooltip:AddLine(" ")
+    if usual and usual.p then GameTooltip:AddDoubleLine(L.AH_TIP_USUAL, Money(usual.p), 1, 0.82, 0, 1, 1, 1) end
+    if ladder and ladder[1] then
+        GameTooltip:AddLine(L.AH_TIP_LADDER, 1, 0.82, 0)
+        for k = 1, math.min(#ladder, 6) do
+            GameTooltip:AddDoubleLine(Money(ladder[k].price), "x" .. ladder[k].qty, 1, 1, 1, 0.8, 0.8, 0.8)
+        end
+        if #ladder > 6 then GameTooltip:AddLine(L.AH_TIP_MORE:format(#ladder - 6), 0.6, 0.6, 0.6) end
+    end
+    local r = e.r
+    if r then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine(L.AH_TIP_COST, Money(r.cost), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L.AH_TIP_NET, Money(r.net), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L.AH_TIP_DEPOSIT, Money(r.deposit), 1, 0.82, 0, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L.AH_TIP_PROFIT, Money(r.profit), 1, 0.82, 0, 0.25, 1, 0.25)
+    end
+    GameTooltip:Show()
 end
 
 local function Anchor()
@@ -1219,6 +1265,9 @@ local function BuildPanel()
         local row = CreateFrame("Frame", nil, panel)
         row:SetSize(PW - 20, ROW_H)
         row:SetPoint("TOPLEFT", 10, TOP_Y - (i - 1) * ROW_H)
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", function(self) F:RowTooltip(self, rowEntry[i]) end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(30, 30)
         row.icon:SetPoint("LEFT", 0, 0)
@@ -1324,6 +1373,7 @@ function F:OnEvent(event, ...)
         if searching then C_Timer.After(0.3, NextSearch) end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if watchFrame and watchFrame:IsShown() then F:RenderWatch() end
+        if panel and panel:IsShown() then F:Render() end
     elseif event == "PLAYER_MONEY" then
         if panel and panel:IsShown() then F:Reevaluate() end
     end
