@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- `/tr probe ah [itemID]`: checks the Auction House API of the client and, with the Auction House open, runs one real search (Linen Cloth by default) and a deposit calculation; result saved in `MilkshaksonTraderDB.lastProbe`. First step towards buy/resell suggestions.
 - Options: "Buy me a coffee" moved to the top of the page, highlighted, with PayPal and PIX buttons that show the link ready to copy (addons can't open the browser). Shared UI library v8.
 
 ## 0.1.0

@@ -20,5 +20,6 @@ Locales\ptBR.lua
 
 Store.lua
 Capture.lua
+Auction.lua
 Trader.lua
 Options.lua

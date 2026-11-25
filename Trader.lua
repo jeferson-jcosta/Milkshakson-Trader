@@ -402,10 +402,12 @@ ev:SetScript("OnEvent", function(self, event, ...)
         HookTooltip()
         Store:OnChange(function() Refresh() end)
         for _, e in ipairs(ns.Capture.EVENTS) do pcall(self.RegisterEvent, self, e) end
+        for _, e in ipairs(ns.Auction.EVENTS) do pcall(self.RegisterEvent, self, e) end
         ns:BuildOptions(settings)
         if settings.shown then frame:Show() end
     else
         ns.Capture:OnEvent(event, ...)
+        ns.Auction:OnEvent(event, ...)
     end
 end)
 
@@ -430,6 +432,22 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
     elseif msg == "status" then
         local db = Store:DB()
         print(PREFIX .. L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
+    elseif msg:match("^probe ah") then
+        ns.Auction:Probe(msg:sub(9), function(p, live)
+            local st = p.static
+            print(PREFIX .. L.PROBE_AH_API:format(#st.ok, #st.ok + #st.missing, #st.events, #st.events + #st.eventsMissing,
+                st.cApi and #st.cApi or 0))
+            if not live then
+                print(PREFIX .. L.PROBE_AH_CLOSED)
+            else
+                local n = live.commodityCount or live.itemCount or live.classicCount or 0
+                local first = (live.commodityRows or live.itemRows or live.classicRows or {})[1]
+                local price = type(first) == "table" and (first.unitPrice or first.buyoutAmount or first[10]) or nil
+                print(PREFIX .. L.PROBE_AH_LIVE:format(live.itemName or live.itemID, tostring(live.search),
+                    tostring(live.finished), n, price and Money(price) or "-"))
+            end
+            print(PREFIX .. L.PROBE_AH_SAVED)
+        end)
     elseif msg == "probe" then
         local ok, missing = ns.Capture:Probe()
         print(PREFIX .. L.PROBE_OK:format(#ok, table.concat(ok, ", ")))
