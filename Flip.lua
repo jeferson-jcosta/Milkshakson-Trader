@@ -18,7 +18,7 @@ local CHUNK = 500
 local TOP = 50
 local ROWS = 8
 local ROW_H = 42
-local PW, PH = 330, 510
+local PW, PH = 330, 532
 local TOP_Y = -156          -- first row
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
 local QUICK_MAX = 40        -- quick scan: items searched one by one
@@ -51,9 +51,22 @@ local ladders, names = {}, {}
 local results = {}
 local scanning, quote, posting
 local searchQueue, searching = {}, nil
-local panel, rows, offset, entries = nil, {}, 0, {}
+local rows, offset, entries = {}, 0, {}
 local confirm
 local watchFrame
+
+-- Messages go to the chat AND to the bottom line of the AH panel: with a chat
+-- replacement (e.g. Milkshakson-Phone) the game's chat window is hidden.
+local panel
+local function Say(msg)
+    print(PREFIX .. msg)
+    if panel and panel.msg then
+        panel.msg:SetText(msg)
+        panel.msgAt = GetTime()
+        local at = panel.msgAt
+        C_Timer.After(20, function() if panel.msgAt == at then panel.msg:SetText("") end end)
+    end
+end
 
 local function Money(c) return ns.Money and ns.Money(c) or (tostring(c) .. "c") end
 local function Fn(path)
@@ -265,7 +278,7 @@ NextSearch = function()
     else
         searching = nil
         if quick and quick.phase == "search" then
-            print(PREFIX .. L.AH_QUICK_DONE:format(quick.n or 0, #results))
+            Say(L.AH_QUICK_DONE:format(quick.n or 0, #results))
             quick = nil
         end
     end
@@ -306,7 +319,7 @@ function F:Scan()
     if scanning then return end
     local left = F:ScanLeft()
     if left > 0 then
-        print(PREFIX .. L.AH_SCAN_WAIT:format(math.ceil(left / 60)))
+        Say(L.AH_SCAN_WAIT:format(math.ceil(left / 60)))
         return
     end
     if not Fn("C_AuctionHouse.ReplicateItems") then return end
@@ -336,7 +349,7 @@ local function ScanDone()
     end
     Sort()
     PrunePrices()
-    print(PREFIX .. L.AH_SCAN_DONE:format(s.n, count, sug))
+    Say(L.AH_SCAN_DONE:format(s.n, count, sug))
     F:Render()
 end
 
@@ -397,8 +410,8 @@ local function QuickPick()
     quick.n = #searchQueue
     local items = 0
     for _ in pairs(quick.seen) do items = items + 1 end
-    print(PREFIX .. L.AH_QUICK_FOUND:format(items, known, #cands))
-    if known == 0 then print(PREFIX .. L.AH_QUICK_NOHIST) end
+    Say(L.AH_QUICK_FOUND:format(items, known, #cands))
+    if known == 0 then Say(L.AH_QUICK_NOHIST) end
     panelTab = "scan"
     NextSearch()
 end
@@ -498,7 +511,7 @@ local function Bought()
     local h = settings.ahHold[q.itemID] or { qty = 0, cost = 0, name = ItemName(q.itemID) }
     h.qty, h.cost, h.resale, h.time = h.qty + q.qty, h.cost + (q.total or r.cost), r.resale, time()
     settings.ahHold[q.itemID] = h
-    print(PREFIX .. L.AH_BOUGHT:format(q.qty, r.name, Money(q.total or r.cost)))
+    Say(L.AH_BOUGHT:format(q.qty, r.name, Money(q.total or r.cost)))
     C_Timer.After(1, function() F:Search(q.itemID) end)
     F:Render()
 end
@@ -531,7 +544,7 @@ end
 function F:Post(itemID)
     local h = settings.ahHold[itemID]
     local bag = BagCount(itemID)
-    if bag <= 0 then print(PREFIX .. L.AH_IN_MAIL); return end
+    if bag <= 0 then Say(L.AH_IN_MAIL); return end
     local qty = h and math.min(bag, math.max(1, h.qty - (h.posted or 0))) or bag
     local price, under = F:PostPrice(itemID)
     local name = ItemName(itemID)
@@ -549,17 +562,17 @@ end
 function F:DoPost(itemID, qty, unit, confirm)
     local d = { time = time(), itemID = itemID, qty = qty, unit = unit, events = {} }
     settings.ahLastPost = d
-    if not unit or unit <= 0 then d.fail = "price"; print(PREFIX .. L.AH_POST_BADPRICE); return end
+    if not unit or unit <= 0 then d.fail = "price"; Say(L.AH_POST_BADPRICE); return end
     local loc = BagLocation(itemID)
     d.loc = loc ~= nil
-    if not loc then d.fail = "bags"; print(PREFIX .. L.AH_POST_NOITEM); return end
+    if not loc then d.fail = "bags"; Say(L.AH_POST_NOITEM); return end
     if Call("C_AuctionHouse.SupportsCopperValues") == false and unit % 100 ~= 0 then
         unit = math.ceil(unit / 100) * 100      -- this AH only takes whole silver
         d.unit, d.rounded = unit, true
     end
     local valid = Call("C_AuctionHouse.IsSellItemValid", loc, false)
     d.valid = valid
-    if valid == false then d.fail = "invalid"; print(PREFIX .. L.AH_POST_INVALID); return end
+    if valid == false then d.fail = "invalid"; Say(L.AH_POST_INVALID); return end
     local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
     d.status = status
     local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
@@ -567,7 +580,7 @@ function F:DoPost(itemID, qty, unit, confirm)
     local fn = isItem and (confirm and "C_AuctionHouse.ConfirmPostItem" or "C_AuctionHouse.PostItem")
         or (confirm and "C_AuctionHouse.ConfirmPostCommodity" or "C_AuctionHouse.PostCommodity")
     local f = Fn(fn)
-    if not f then d.fail = "missing " .. fn; print(PREFIX .. L.AH_POST_FAILED:format(fn)); posting = nil; return end
+    if not f then d.fail = "missing " .. fn; Say(L.AH_POST_FAILED:format(fn)); posting = nil; return end
     local ok, ret
     if isItem then
         ok, ret = pcall(f, loc, settings.ahDuration, qty, nil, unit)
@@ -578,7 +591,7 @@ function F:DoPost(itemID, qty, unit, confirm)
     if not ok then
         d.fail = tostring(ret)
         posting = nil
-        print(PREFIX .. L.AH_POST_FAILED:format(tostring(ret)))
+        Say(L.AH_POST_FAILED:format(tostring(ret)))
         return
     end
     local mine = posting
@@ -586,7 +599,7 @@ function F:DoPost(itemID, qty, unit, confirm)
         if posting == mine then
             posting = nil
             d.fail = d.fail or "no reply"
-            print(PREFIX .. L.AH_POST_NOREPLY)
+            Say(L.AH_POST_NOREPLY)
         end
     end)
 end
@@ -597,7 +610,7 @@ local function Posted()
     if not p then return end
     local h = settings.ahHold[p.itemID]
     if h then h.posted = (h.posted or 0) + p.qty end
-    print(PREFIX .. L.AH_POSTED:format(p.qty, (h and h.name) or ItemName(p.itemID), Money(p.unit)))
+    Say(L.AH_POSTED:format(p.qty, (h and h.name) or ItemName(p.itemID), Money(p.unit)))
     F:Render()
 end
 
@@ -743,7 +756,7 @@ end
 function F:WatchAdd(id)
     for _, x in ipairs(settings.ahWatch) do if x == id then return false end end
     settings.ahWatch[#settings.ahWatch + 1] = id
-    print(PREFIX .. L.AH_WATCH_ADD:format(ItemName(id)))
+    Say(L.AH_WATCH_ADD:format(ItemName(id)))
     F:RenderWatch()
     return true
 end
@@ -753,7 +766,7 @@ function F:WatchRemove(id)
     for i = #w, 1, -1 do
         if w[i] == id then
             table.remove(w, i)
-            print(PREFIX .. L.AH_WATCH_DEL:format(ItemName(id)))
+            Say(L.AH_WATCH_DEL:format(ItemName(id)))
             F:RenderWatch()
             return true
         end
@@ -904,7 +917,7 @@ local function AddFromBox()
     elseif F:BrowseName(text) then
         RenderSuggest()
     else
-        print(PREFIX .. L.AH_WATCH_BAD)
+        Say(L.AH_WATCH_BAD)
     end
 end
 
@@ -1301,6 +1314,11 @@ local function BuildPanel()
     end
     Tab("scan", L.AH_TAB_SCAN, 10)
     Tab("list", L.AH_TAB_LIST, 166)
+    panel.msg = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.msg:SetPoint("BOTTOMLEFT", 12, 10)
+    panel.msg:SetPoint("RIGHT", -12, 0)
+    panel.msg:SetJustifyH("LEFT")
+    panel.msg:SetTextColor(1, 0.82, 0)
     panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     panel.empty:SetPoint("TOPLEFT", 12, -164)
     panel.empty:SetPoint("RIGHT", -12, 0)
@@ -1392,13 +1410,13 @@ function F:OnEvent(event, ...)
     elseif event == "COMMODITY_PRICE_UPDATED" then
         if quote then AskBuy(...) end
     elseif event == "COMMODITY_PRICE_UNAVAILABLE" then
-        if quote then print(PREFIX .. L.AH_UNAVAILABLE) end
+        if quote then Say(L.AH_UNAVAILABLE) end
         quote = nil
         F:Render()
     elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
         Bought()
     elseif event == "COMMODITY_PURCHASE_FAILED" then
-        if quote then print(PREFIX .. L.AH_BUY_FAILED) end
+        if quote then Say(L.AH_BUY_FAILED) end
         quote = nil
         F:Render()
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
@@ -1418,7 +1436,7 @@ function F:OnEvent(event, ...)
             local d = settings.ahLastPost
             if d then d.events[#d.events + 1] = event .. " " .. tostring(msg or ...) end
             if event == "AUCTION_HOUSE_POST_ERROR" or msg then
-                print(PREFIX .. L.AH_POST_FAILED:format(tostring(msg or event)))
+                Say(L.AH_POST_FAILED:format(tostring(msg or event)))
                 posting = nil
             end
         end
