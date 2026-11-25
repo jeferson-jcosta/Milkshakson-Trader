@@ -546,20 +546,38 @@ function F:PostPrice(itemID)
     return price, false
 end
 
+-- Post = prepare the game's Sell tab: the item goes in, with our price and
+-- quantity; the player checks it and clicks the game's own "Create Auction".
+-- (Posting straight from the addon is ignored by WoW: Forever - PostCommodity
+-- returned nothing and nothing was listed, 2026-11-25; by hand it works.)
 function F:Post(itemID)
     local h = settings.ahHold[itemID]
     local bag = BagCount(itemID)
     if bag <= 0 then Say(L.AH_IN_MAIL); return end
-    local qty = h and math.min(bag, math.max(1, h.qty - (h.posted or 0))) or bag
     local price, under = F:PostPrice(itemID)
-    local name = ItemName(itemID)
-    if name:find("^item:") and h and h.name and h.name ~= "" then name = h.name end
-    local per = h and h.qty > 0 and math.floor(h.cost / h.qty) or 0
-    local text = L.AH_POST_ASK:format(qty, name, Money(per), Money(DepositFn(itemID)(qty)))
-    if under then text = text .. "\n" .. L.AH_UNDER_ASK end
-    F:Confirm(text, price, function(unit)
-        F:DoPost(itemID, qty, unit)
-    end)
+    local loc, stack = BagLocation(itemID)
+    if not loc then Say(L.AH_POST_NOITEM); return end
+    local qty = math.min(stack or bag, h and math.max(1, h.qty - (h.posted or 0)) or bag)
+    local ahf = AuctionHouseFrame
+    if not (ahf and ahf.SetPostItem and ahf:IsShown()) then Say(L.AH_PREP_NOAH); return end
+    local ok, err = pcall(ahf.SetPostItem, ahf, loc)
+    if not ok then Say(L.AH_POST_FAILED:format(tostring(err))); return end
+    local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
+    local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
+    local sf = isItem and ahf.ItemSellFrame or ahf.CommoditiesSellFrame
+    -- the Sell tab fills in the market price when its search answers: set ours after it
+    local function Fill()
+        if not (sf and sf:IsShown()) then return end
+        if sf.PriceInput and sf.PriceInput.SetAmount then pcall(sf.PriceInput.SetAmount, sf.PriceInput, price) end
+        if sf.QuantityInput and sf.QuantityInput.SetQuantity then pcall(sf.QuantityInput.SetQuantity, sf.QuantityInput, qty) end
+    end
+    Fill()
+    C_Timer.After(0.8, Fill)
+    C_Timer.After(2, Fill)
+    posting = { itemID = itemID, qty = qty, unit = price, prepared = true }
+    local mine = posting
+    C_Timer.After(180, function() if posting == mine then posting = nil end end)
+    Say(L.AH_PREPARED:format(qty, ItemName(itemID), Money(price)) .. (under and (" " .. L.AH_UNDER) or ""))
 end
 
 -- Posts with the game API; every failure is reported in the chat and kept in
