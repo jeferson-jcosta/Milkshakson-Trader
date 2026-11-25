@@ -523,7 +523,7 @@ function F:Confirm(text, price, onOK, onCancel)
 end
 
 ---------------------------------------------------------------------------
--- Search list: add (ID, shift-click link or drag an item), remove, search.
+-- Search list: add (ID, name, link text or drag an item), remove, search.
 ---------------------------------------------------------------------------
 local W_ROWS, W_ROW_H = 10, 22
 local watchOffset, watchIds, rowEntry = 0, {}, {}
@@ -666,12 +666,6 @@ local function BuildWatch()
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, d) watchOffset = watchOffset - d; F:RenderWatch() end)
     f:SetScript("OnShow", function() F:RenderWatch() end)
-    -- shift-click an item while the box has focus puts its link in the box
-    if hooksecurefunc and ChatEdit_InsertLink then
-        hooksecurefunc("ChatEdit_InsertLink", function(link)
-            if f:IsShown() and f.input:HasFocus() and link then f.input:SetText(link) end
-        end)
-    end
     f:Hide()
 end
 
