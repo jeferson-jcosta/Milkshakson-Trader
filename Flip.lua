@@ -497,12 +497,23 @@ function F:Buy(r)
     Call("C_AuctionHouse.StartCommoditiesPurchase", r.itemID, r.qty)
 end
 
+local function Signed(c) return (c < 0 and "-" or "") .. Money(c) end
+
+-- The game's quote is the real price. The confirmation only appears when the
+-- purchase is still profitable at that price; otherwise it is cancelled.
 local function AskBuy(unit, total)
     local q = quote
     q.unit, q.total = unit, total
     local r = q.r
-    local text = L.AH_BUY_ASK:format(q.qty, r.name, Money(total), Money(unit), Money(r.resale),
-        Money(ProfitAt(q.qty, r.resale, total, q.itemID)))
+    local profit = ProfitAt(q.qty, r.resale, total, q.itemID)
+    if profit <= 0 or profit < (settings.ahMinProfit or 0) then
+        Call("C_AuctionHouse.CancelCommoditiesPurchase")
+        quote = nil
+        Say(L.AH_BUY_NOPROFIT:format(ItemName(q.itemID), Money(total), Money(r.cost), Money(r.resale), Signed(profit)))
+        F:Render()
+        return
+    end
+    local text = L.AH_BUY_ASK:format(q.qty, ItemName(q.itemID), Money(total), Money(unit), Money(r.resale), Money(profit))
     if total > r.cost then text = text .. "\n" .. L.AH_PRICE_UP:format(Money(r.cost)) end
     F:Confirm(text, nil, function()
         Call("C_AuctionHouse.ConfirmCommoditiesPurchase", q.itemID, q.qty)
