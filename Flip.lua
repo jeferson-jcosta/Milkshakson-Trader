@@ -35,7 +35,7 @@ F.EVENTS = {
     "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
     "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
     "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_AUCTION_CREATED",
-    "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
+    "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED",
 }
 
 local settings
@@ -45,6 +45,7 @@ local scanning, quote, posting
 local searchQueue, searching = {}, nil
 local panel, rows, offset, entries = nil, {}, 0, {}
 local confirm
+local watchFrame
 
 local function Money(c) return ns.Money and ns.Money(c) or (tostring(c) .. "c") end
 local function Fn(path)
@@ -522,6 +523,174 @@ function F:Confirm(text, price, onOK, onCancel)
 end
 
 ---------------------------------------------------------------------------
+-- Search list: add (ID, shift-click link or drag an item), remove, search.
+---------------------------------------------------------------------------
+local W_ROWS, W_ROW_H = 10, 22
+local watchOffset, watchIds, rowEntry = 0, {}, {}
+
+function F:Watch() return settings.ahWatch end
+
+function F:WatchAdd(id)
+    for _, x in ipairs(settings.ahWatch) do if x == id then return false end end
+    settings.ahWatch[#settings.ahWatch + 1] = id
+    print(PREFIX .. L.AH_WATCH_ADD:format(ItemName(id)))
+    F:RenderWatch()
+    return true
+end
+
+function F:WatchRemove(id)
+    local w = settings.ahWatch
+    for i = #w, 1, -1 do
+        if w[i] == id then
+            table.remove(w, i)
+            print(PREFIX .. L.AH_WATCH_DEL:format(ItemName(id)))
+            F:RenderWatch()
+            return true
+        end
+    end
+    return false
+end
+
+function F:WatchToggle(id)
+    if not F:WatchRemove(id) then F:WatchAdd(id) end
+end
+
+local function ItemFromText(t)
+    t = t or ""
+    return tonumber(t:match("item:(%d+)") or t:match("^%s*(%d+)%s*$"))
+end
+F.ItemFromText = ItemFromText
+
+local function AddFromBox()
+    local box = watchFrame.input
+    local text = box:GetText() or ""
+    local id = ItemFromText(text)
+    if not id and text ~= "" and Fn("C_Item.GetItemInfoInstant") then
+        id = Call("C_Item.GetItemInfoInstant", text)   -- an item name
+    end
+    if id then F:WatchAdd(id); box:SetText("") else print(PREFIX .. L.AH_WATCH_BAD) end
+end
+
+local function AddFromCursor()
+    local kind, id = Call("GetCursorInfo")
+    if kind == "item" and id then
+        F:WatchAdd(id)
+        Call("ClearCursor")
+        return true
+    end
+end
+
+function F:RenderWatch()
+    if not watchFrame or not watchFrame:IsShown() then return end
+    local w = settings.ahWatch
+    watchOffset = math.max(0, math.min(watchOffset, #w - W_ROWS))
+    watchFrame.empty:SetShown(#w == 0)
+    for i = 1, W_ROWS do
+        local row, id = watchFrame.rows[i], w[i + watchOffset]
+        watchIds[i] = id
+        if id then
+            row.icon:SetTexture(Call("C_Item.GetItemIconByID", id) or 134400)
+            row.name:SetText(ItemName(id))
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+end
+
+local function BuildWatch()
+    watchFrame = CreateFrame("Frame", "MilkshaksonTraderWatch", UIParent, "BackdropTemplate")
+    local f = watchFrame
+    f:SetSize(260, 120 + W_ROWS * W_ROW_H)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        f:SetBackdropColor(0, 0, 0, 0.92)
+    end
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetScript("OnReceiveDrag", AddFromCursor)
+    f:SetScript("OnMouseUp", AddFromCursor)
+    tinsert(UISpecialFrames, "MilkshaksonTraderWatch")
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 12, -10)
+    title:SetText(L.AH_WATCH_TITLE)
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 0, 0)
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("TOPLEFT", 12, -30)
+    hint:SetPoint("RIGHT", -12, 0)
+    hint:SetJustifyH("LEFT")
+    hint:SetText(L.AH_WATCH_HINT)
+    f.input = CreateFrame("EditBox", "MilkshaksonTraderWatchInput", f, "InputBoxTemplate")
+    f.input:SetSize(160, 20)
+    f.input:SetPoint("TOPLEFT", 18, -64)
+    f.input:SetAutoFocus(false)
+    f.input:SetScript("OnEnterPressed", AddFromBox)
+    f.input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    f.input:SetScript("OnReceiveDrag", AddFromCursor)
+    f.input:SetScript("OnMouseDown", function() AddFromCursor() end)
+    local add = CreateFrame("Button", "MilkshaksonTraderWatchAdd", f, "UIPanelButtonTemplate")
+    add:SetSize(64, 22)
+    add:SetPoint("LEFT", f.input, "RIGHT", 6, 0)
+    add:SetText(L.AH_WATCH_ADD_BTN)
+    add:SetScript("OnClick", AddFromBox)
+    f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.empty:SetPoint("TOPLEFT", 14, -96)
+    f.empty:SetText(L.AH_WATCH_EMPTY)
+    f.rows = {}
+    for i = 1, W_ROWS do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetSize(236, W_ROW_H)
+        row:SetPoint("TOPLEFT", 12, -92 - (i - 1) * W_ROW_H)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(18, 18)
+        row.icon:SetPoint("LEFT", 0, 0)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -28, 0)
+        row.name:SetJustifyH("LEFT")
+        row.del = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.del:SetSize(24, 18)
+        row.del:SetPoint("RIGHT", 0, 0)
+        row.del:SetText("x")
+        row.del:SetScript("OnClick", function() if watchIds[i] then F:WatchRemove(watchIds[i]) end end)
+        f.rows[i] = row
+    end
+    f:EnableMouseWheel(true)
+    f:SetScript("OnMouseWheel", function(_, d) watchOffset = watchOffset - d; F:RenderWatch() end)
+    f:SetScript("OnShow", function() F:RenderWatch() end)
+    -- shift-click an item while the box has focus puts its link in the box
+    if hooksecurefunc and ChatEdit_InsertLink then
+        hooksecurefunc("ChatEdit_InsertLink", function(link)
+            if f:IsShown() and f.input:HasFocus() and link then f.input:SetText(link) end
+        end)
+    end
+    f:Hide()
+end
+
+function F:ToggleWatchFrame(show)
+    if not watchFrame then BuildWatch() end
+    if show == nil then show = not watchFrame:IsShown() end
+    if show then
+        watchFrame:ClearAllPoints()
+        if panel and panel:IsShown() then
+            watchFrame:SetPoint("TOPLEFT", panel, "TOPRIGHT", 4, 0)
+        else
+            watchFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+        end
+    end
+    watchFrame:SetShown(show)
+    F:RenderWatch()
+end
+
+---------------------------------------------------------------------------
 -- Panel beside the Auction House.
 ---------------------------------------------------------------------------
 local function Entries()
@@ -562,7 +731,7 @@ function F:Render()
     end
     for i = 1, ROWS do
         local row, e = rows[i], list[i + offset]
-        row.e = e
+        rowEntry[i] = e
         if not e then
             row:Hide()
         else
@@ -589,11 +758,20 @@ function F:Render()
     end
 end
 
+local function Anchor()
+    panel:ClearAllPoints()
+    if AuctionHouseFrame then
+        panel:SetParent(AuctionHouseFrame)
+        panel:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
+    else
+        panel:SetParent(UIParent)
+        panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+end
+
 local function BuildPanel()
-    local parent = AuctionHouseFrame or UIParent
-    panel = CreateFrame("Frame", "MilkshaksonTraderAH", parent, "BackdropTemplate")
+    panel = CreateFrame("Frame", "MilkshaksonTraderAH", AuctionHouseFrame or UIParent, "BackdropTemplate")
     panel:SetSize(PW, PH)
-    panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 4, 0)
     if panel.SetBackdrop then
         panel:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
@@ -605,14 +783,19 @@ local function BuildPanel()
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
     panel.scan = CreateFrame("Button", "MilkshaksonTraderAHScan", panel, "UIPanelButtonTemplate")
-    panel.scan:SetSize(130, 22)
+    panel.scan:SetSize(100, 22)
     panel.scan:SetPoint("TOPLEFT", 10, -30)
     panel.scan:SetScript("OnClick", function() F:Scan() end)
     panel.watch = CreateFrame("Button", "MilkshaksonTraderAHWatch", panel, "UIPanelButtonTemplate")
-    panel.watch:SetSize(130, 22)
+    panel.watch:SetSize(100, 22)
     panel.watch:SetPoint("LEFT", panel.scan, "RIGHT", 6, 0)
     panel.watch:SetText(L.AH_WATCH)
     panel.watch:SetScript("OnClick", function() F:SearchWatch() end)
+    panel.list = CreateFrame("Button", "MilkshaksonTraderAHList", panel, "UIPanelButtonTemplate")
+    panel.list:SetSize(100, 22)
+    panel.list:SetPoint("LEFT", panel.watch, "RIGHT", 6, 0)
+    panel.list:SetText(L.AH_WATCH_EDIT)
+    panel.list:SetScript("OnClick", function() F:ToggleWatchFrame() end)
     panel.status = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.status:SetPoint("TOPLEFT", 12, -58)
     panel.status:SetPoint("RIGHT", -12, 0)
@@ -665,7 +848,7 @@ local function BuildPanel()
         row.btn:SetSize(70, 22)
         row.btn:SetPoint("RIGHT", 0, 0)
         row.btn:SetScript("OnClick", function()
-            local e = row.e
+            local e = rowEntry[i]
             if not e then return end
             if e.kind == "hold" then F:Post(e.itemID) else F:Buy(e.r) end
         end)
@@ -681,6 +864,7 @@ function F:Panel() return panel end
 function F:Toggle(show)
     if not panel then BuildPanel() end
     if show == nil then show = not panel:IsShown() end
+    if show then Anchor() end
     panel:SetShown(show)
     F:Render()
 end
@@ -694,6 +878,9 @@ function F:OnEvent(event, ...)
         if settings.ahPanel then F:Toggle(true) end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         if panel then panel:Hide() end
+        if watchFrame and watchFrame:IsShown() and watchFrame:GetPoint() and select(2, watchFrame:GetPoint()) == panel then
+            watchFrame:Hide()
+        end
         if confirm and confirm:IsShown() then confirm:Hide() end
         scanning, searching, quote, posting = nil, nil, nil, nil
         wipe(searchQueue)
@@ -728,6 +915,8 @@ function F:OnEvent(event, ...)
         ReadMail()
     elseif event == "BAG_UPDATE_DELAYED" then
         F:Render()
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if watchFrame and watchFrame:IsShown() then F:RenderWatch() end
     elseif event == "PLAYER_MONEY" then
         if panel and panel:IsShown() then F:Reevaluate() end
     end

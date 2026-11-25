@@ -25,17 +25,29 @@ function ns:BuildOptions(db)
     p.y = p.y - 6
     UI:Check(p, L.CFG_AH_PANEL, nil, function() return db.ahPanel end, function(v) db.ahPanel = v end)
     UI:Slider(p, L.CFG_AH_CUT, 0, 20, 1, "%d%%", function() return db.ahCut end,
-        function(v) db.ahCut = v; R() end, L.CFG_AH_CUT_TIP)
+        function(v) db.ahCut = v; ns.Flip:Reevaluate() end, L.CFG_AH_CUT_TIP)
     UI:Slider(p, L.CFG_AH_PCT, 0, 100, 5, "%d%%", function() return db.ahMinPct end,
-        function(v) db.ahMinPct = v end)
+        function(v) db.ahMinPct = v; ns.Flip:Reevaluate() end)
     UI:Slider(p, L.CFG_AH_PROFIT, 0, 100, 1, "%ds", function() return math.floor((db.ahMinProfit or 0) / 100) end,
-        function(v) db.ahMinProfit = v * 100 end)
+        function(v) db.ahMinProfit = v * 100; ns.Flip:Reevaluate() end)
     UI:Slider(p, L.CFG_AH_DURATION, 1, 3, 1, "%d", function() return db.ahDuration end,
-        function(v) db.ahDuration = v end, L.CFG_AH_DURATION_TIP)
+        function(v) db.ahDuration = v; ns.Flip:Reevaluate() end, L.CFG_AH_DURATION_TIP)
+    UI:Buttons(p, {
+        { L.CFG_AH_OPEN, function() ns.Flip:Toggle(true) end },
+        { L.CFG_AH_LIST, function() ns.Flip:ToggleWatchFrame(true) end },
+        { L.CFG_AH_PROBE, function() ns:ProbeAH("") end },
+    })
 
     UI:Section(p, L.CFG_DATA)
     UI:Note(p, L.CFG_DATA_NOTE)
     p.y = p.y - 12
+
+    UI:Section(p, L.CFG_TOOLS)
+    UI:Buttons(p, {
+        { L.CFG_STATUS, function() ns:Status() end },
+        { L.CFG_PROBE, function() ns:Probe() end },
+        { L.CFG_RESET, function() ns:ResetPosition() end },
+    })
 
     UI:Section(p, L.CFG_LANGUAGE)
     UI:Language(p, ns, db, R)

@@ -414,6 +414,44 @@ ev:SetScript("OnEvent", function(self, event, ...)
     end
 end)
 
+---------------------------------------------------------------------------
+-- Actions shared by slash commands and buttons
+---------------------------------------------------------------------------
+function ns:ResetPosition()
+    settings.point = nil
+    Place()
+    print(PREFIX .. L.RESET)
+end
+
+function ns:Status()
+    local db = Store:DB()
+    print(PREFIX .. L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
+end
+
+function ns:Probe()
+    local ok, missing = ns.Capture:Probe()
+    print(PREFIX .. L.PROBE_OK:format(#ok, table.concat(ok, ", ")))
+    print(PREFIX .. L.PROBE_MISSING:format(#missing, #missing > 0 and table.concat(missing, ", ") or "-"))
+end
+
+function ns:ProbeAH(arg)
+    ns.Auction:Probe(arg, function(p, live)
+        local st = p.static
+        print(PREFIX .. L.PROBE_AH_API:format(#st.ok, #st.ok + #st.missing, #st.events, #st.events + #st.eventsMissing,
+            st.cApi and #st.cApi or 0))
+        if not live then
+            print(PREFIX .. L.PROBE_AH_CLOSED)
+        else
+            local n = live.commodityCount or live.itemCount or live.classicCount or 0
+            local first = (live.commodityRows or live.itemRows or live.classicRows or {})[1]
+            local price = type(first) == "table" and (first.unitPrice or first.buyoutAmount or first[10]) or nil
+            print(PREFIX .. L.PROBE_AH_LIVE:format(live.itemName or live.itemID, tostring(live.search),
+                tostring(live.finished), n, price and Money(price) or "-"))
+        end
+        print(PREFIX .. L.PROBE_AH_SAVED)
+    end)
+end
+
 SLASH_MILKSHAKSONTRADER1 = "/tr"
 SLASH_MILKSHAKSONTRADER2 = "/mtr"
 SLASH_MILKSHAKSONTRADER3 = "/trader"
@@ -427,47 +465,24 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
     elseif msg == "export" or msg == "csv" then
         ns:ShowExport()
     elseif msg == "reset" then
-        settings.point = nil
-        Place()
-        print(PREFIX .. L.RESET)
+        ns:ResetPosition()
     elseif msg == "clear" then
         ns:AskClear()
     elseif msg == "status" then
-        local db = Store:DB()
-        print(PREFIX .. L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
+        ns:Status()
     elseif msg == "ah" or msg == "flip" then
         ns.Flip:Toggle()
     elseif msg:match("^watch") then
         local id = tonumber(msg:match("item:(%d+)") or msg:match("(%d+)"))
-        local w = settings.ahWatch
         if id then
-            local found
-            for i = #w, 1, -1 do if w[i] == id then table.remove(w, i); found = true end end
-            if not found then w[#w + 1] = id end
-            print(PREFIX .. (found and L.AH_WATCH_DEL or L.AH_WATCH_ADD):format(id))
+            ns.Flip:WatchToggle(id)
         else
-            print(PREFIX .. L.AH_WATCH_LIST:format(#w > 0 and table.concat(w, ", ") or "-"))
+            ns.Flip:ToggleWatchFrame()
         end
     elseif msg:match("^probe ah") then
-        ns.Auction:Probe(msg:sub(9), function(p, live)
-            local st = p.static
-            print(PREFIX .. L.PROBE_AH_API:format(#st.ok, #st.ok + #st.missing, #st.events, #st.events + #st.eventsMissing,
-                st.cApi and #st.cApi or 0))
-            if not live then
-                print(PREFIX .. L.PROBE_AH_CLOSED)
-            else
-                local n = live.commodityCount or live.itemCount or live.classicCount or 0
-                local first = (live.commodityRows or live.itemRows or live.classicRows or {})[1]
-                local price = type(first) == "table" and (first.unitPrice or first.buyoutAmount or first[10]) or nil
-                print(PREFIX .. L.PROBE_AH_LIVE:format(live.itemName or live.itemID, tostring(live.search),
-                    tostring(live.finished), n, price and Money(price) or "-"))
-            end
-            print(PREFIX .. L.PROBE_AH_SAVED)
-        end)
+        ns:ProbeAH(msg:sub(9))
     elseif msg == "probe" then
-        local ok, missing = ns.Capture:Probe()
-        print(PREFIX .. L.PROBE_OK:format(#ok, table.concat(ok, ", ")))
-        print(PREFIX .. L.PROBE_MISSING:format(#missing, #missing > 0 and table.concat(missing, ", ") or "-"))
+        ns:Probe()
     elseif msg:match("^lang") then
         local arg = strtrim(msg:sub(5))
         local available = table.concat(ns:AvailableLocales(), ", ")
