@@ -1,7 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
-- All Trader messages also go to the "Milkshakson addons" conversation in Milkshakson-Phone when it is installed (optional).
+- All Trader messages also go to the "Milkshakson-Addons" conversation in Milkshakson-Phone when it is installed (optional).
 - Post: a refusal by the game is reported at once; when the Auction House is busy it retries once after 3 s; Blizzard's own post warning popup is replaced by ours.
 - AH messages also show on a line at the bottom of the AH panel (the chat window may be hidden by a chat replacement such as Milkshakson-Phone).
 - Post: works for non-commodity items too (PostItem), rounds to whole silver if the AH requires it, handles the game's second confirmation, looks in the reagent bag, and reports every failure in the chat (details in `ahLastPost`). The confirmation shows the item name.

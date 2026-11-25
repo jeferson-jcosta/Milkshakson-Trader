@@ -7,7 +7,7 @@ local Store = ns.Store
 
 local PREFIX = "|cff33ff99[Trader]|r "
 
--- Messages: the chat, plus the "Milkshakson addons" conversation in Milkshakson-Phone when it
+-- Messages: the chat, plus the "Milkshakson-Addons" conversation in Milkshakson-Phone when it
 -- is installed (optional; the phone hides the game's chat window).
 local function Say(msg)
     print(PREFIX .. msg)
