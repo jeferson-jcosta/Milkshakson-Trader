@@ -561,11 +561,31 @@ end
 -- quantity; the player checks it and clicks the game's own "Create Auction".
 -- (Posting straight from the addon is ignored by WoW: Forever - PostCommodity
 -- returned nothing and nothing was listed, 2026-11-25; by hand it works.)
-function F:Post(itemID)
+function F:Post(itemID, fresh)
     local h = settings.ahHold[itemID]
     local bag = BagCount(itemID)
     if bag <= 0 then Say(L.AH_IN_MAIL); return end
+    -- always sell against the current market: refresh old prices first, then go on by itself
+    if not fresh and (not ladderAt[itemID] or GetTime() - ladderAt[itemID] > FRESH) then
+        F.sellRefresh = itemID
+        F:Search(itemID)
+        Say(L.AH_SELL_CHECK:format(ItemName(itemID)))
+        C_Timer.After(5, function()
+            if F.sellRefresh == itemID then F.sellRefresh = nil; F:Post(itemID, true) end
+        end)
+        return
+    end
     local price, under = F:PostPrice(itemID)
+    local ladder = ladders[itemID]
+    local cheapest = ladder and ladder[1] and ladder[1].price
+    local per = (h and h.qty > 0) and h.cost / h.qty or 0
+    local depU = DepositFn(itemID)(100) / 100
+    if under then
+        -- not worth it: the market is under what you paid (+ deposit + cut)
+        Say(L.AH_SELL_NOT:format(ItemName(itemID), cheapest and Money(cheapest) or "-", Money(F:BreakEven(itemID))))
+        F:Render()
+        return
+    end
     local loc, stack = BagLocation(itemID)
     if not loc then Say(L.AH_POST_NOITEM); return end
     local qty = math.min(stack or bag, h and math.max(1, h.qty - (h.posted or 0)) or bag)
@@ -598,7 +618,12 @@ function F:Post(itemID)
     posting = { itemID = itemID, qty = qty, unit = price, prepared = true }
     local mine = posting
     C_Timer.After(180, function() if posting == mine then posting = nil end end)
-    Say(L.AH_PREPARED:format(qty, ItemName(itemID), Money(price)) .. (under and (" " .. L.AH_UNDER) or ""))
+    local netU = price * (1 - F:Cut()) - depU
+    local profit = math.floor((netU - per) * qty)
+    local pct = per > 0 and math.floor((netU - per) * 100 / per + 0.5) or 0
+    Say(L.AH_SELL_WORTH:format(ItemName(itemID), cheapest and Money(cheapest) or L.AH_NONE_ELSE, Money(price),
+        Money(math.floor(netU * qty)), Money(profit), pct))
+    Say(L.AH_PREPARED:format(qty, ItemName(itemID), Money(price)))
 end
 
 -- Posts with the game API; every failure is reported in the chat and kept in
@@ -1461,6 +1486,10 @@ function F:OnEvent(event, ...)
         local itemID = ...
         if itemID then
             ReadSearch(itemID)
+            if F.sellRefresh == itemID then
+                F.sellRefresh = nil
+                F:Post(itemID, true)
+            end
             if F.refreshing == itemID then
                 F.refreshing = nil
                 local r = Evaluate(itemID)

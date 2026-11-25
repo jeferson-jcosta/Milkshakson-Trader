@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Sell: first checks the current price (if older than a minute), then says whether it is worth it — cheapest now, your price 1c under it, what you get after the cut and deposit, profit — and only then fills the Sell tab. When the market is under your break-even it says so and does not fill it.
 - Buy: when the prices of the item are older than a minute (from a scan), the first click checks the current prices and updates the row (or says the flip is gone); a second click buys.
 - Selling: the "Sell tab" button puts the item in the game's Sell tab with the suggested price and quantity; you check it and click the game's Create Auction. (Posting straight from an addon is ignored by the game on Forever.)
 - All Trader messages also go to the "Milkshakson-Addons" conversation in Milkshakson-Phone when it is installed (optional).
