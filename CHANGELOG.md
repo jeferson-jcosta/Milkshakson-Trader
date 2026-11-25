@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Scan suggestions: "+ List" button adds the item to your search list; items already in it show "In list".
 - Suggestions ignore fake resale prices: the price to undercut must have real supply near it (within +50%, at least a quarter of what you would buy). A single overpriced listing above a cheap wall no longer gives "12963%" suggestions.
 - Posting never suggests a price below your break-even (what you paid + deposit, after the cut); when the market is below it, the row and the confirmation warn you.
 - AH panel tabs: "Whole AH (scan)" and "My list". "Search my list" opens the list tab: every item of your list with its suggestion, or its cheapest price when there is no profitable flip.

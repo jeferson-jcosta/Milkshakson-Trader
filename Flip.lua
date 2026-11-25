@@ -147,6 +147,7 @@ end
 local function Evaluate(itemID)
     local ladder = ladders[itemID]
     if not ladder or #ladder < 2 then return nil end
+    -- (search-list membership is shown in the panel, not used here)
     local r = F.Analyze(ladder, Options(itemID))
     if r then r.itemID, r.name = itemID, ItemName(itemID) end
     return r
@@ -560,6 +561,11 @@ local suggest = {}               -- autocomplete entries shown under the box
 
 function F:Watch() return settings.ahWatch end
 
+function F:IsWatched(id)
+    for _, x in ipairs(settings.ahWatch) do if x == id then return true end end
+    return false
+end
+
 function F:WatchAdd(id)
     for _, x in ipairs(settings.ahWatch) do if x == id then return false end end
     settings.ahWatch[#settings.ahWatch + 1] = id
@@ -944,6 +950,10 @@ function F:Render()
             row:Show()
             row.icon:SetTexture(Call("C_Item.GetItemIconByID", e.itemID) or 134400)
             row.btn:Show()
+            local showAdd = panelTab == "scan" and e.kind == "buy"
+            local watched = showAdd and F:IsWatched(e.itemID)
+            row.add:SetShown(showAdd and not watched)
+            row.inList:SetShown(showAdd and watched)
             if e.kind == "watch" then
                 local ladder = ladders[e.itemID]
                 row.name:SetText(ItemName(e.itemID))
@@ -1066,11 +1076,11 @@ local function BuildPanel()
         row.icon:SetPoint("LEFT", 0, 0)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 0)
-        row.name:SetPoint("RIGHT", -76, 0)
+        row.name:SetPoint("RIGHT", -136, 0)
         row.name:SetJustifyH("LEFT")
         row.line = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.line:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
-        row.line:SetPoint("RIGHT", -76, 0)
+        row.line:SetPoint("RIGHT", -136, 0)
         row.line:SetJustifyH("LEFT")
         row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         row.btn:SetSize(70, 22)
@@ -1080,6 +1090,18 @@ local function BuildPanel()
             if not e then return end
             if e.kind == "hold" then F:Post(e.itemID) else F:Buy(e.r) end
         end)
+        -- "+ List" for scan suggestions not in the search list; "In list" when it is.
+        row.add = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.add:SetSize(56, 22)
+        row.add:SetPoint("RIGHT", row.btn, "LEFT", -4, 0)
+        row.add:SetText(L.AH_ADD_LIST)
+        row.add:SetScript("OnClick", function()
+            local e = rowEntry[i]
+            if e then F:WatchAdd(e.itemID); F:Render() end
+        end)
+        row.inList = row:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
+        row.inList:SetPoint("CENTER", row.add, "CENTER", 0, 0)
+        row.inList:SetText(L.AH_IN_LIST)
         rows[i] = row
     end
     panel:EnableMouseWheel(true)
