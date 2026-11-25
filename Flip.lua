@@ -18,8 +18,11 @@ local CHUNK = 500
 local TOP = 50
 local ROWS = 8
 local ROW_H = 42
-local PW, PH = 330, 484
-local TOP_Y = -130          -- first row
+local PW, PH = 330, 510
+local TOP_Y = -156          -- first row
+local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
+local QUICK_MAX = 40        -- quick scan: items searched one by one
+local PRICE_MAX = 6000      -- remembered usual prices
 
 F.DEFAULTS = {
     ahPanel = true,       -- panel beside the Auction House
@@ -37,9 +40,12 @@ F.EVENTS = {
     "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_AUCTION_CREATED",
     "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_KEY_ITEM_INFO_RECEIVED",
+    "ITEM_SEARCH_RESULTS_UPDATED",
 }
 
 local settings
+local quick                      -- quick scan state
+local browse = { text = nil, ids = {} }   -- AH name search for the search list
 local panelTab = "scan"          -- "scan" (whole AH) or "list" (my search list)
 local ladders, names = {}, {}
 local results = {}
@@ -74,6 +80,7 @@ function F:Init(s)
     settings.ahWatch = settings.ahWatch or { 2589 }
     settings.ahHold = settings.ahHold or {}
     settings.ahMailSeen = settings.ahMailSeen or {}
+    settings.ahPrice = settings.ahPrice or {}     -- itemID -> { p = usual price (qty-weighted median), t = time }
 end
 
 function F:Cut() return (settings.ahCutLearned or settings.ahCut or 5) / 100 end
@@ -186,6 +193,31 @@ end
 function F:Results() return results end
 function F:Ladder(itemID) return ladders[itemID] end
 
+-- Usual price of an item = quantity-weighted median of its listings,
+-- remembered from full scans and searches (the quick scan compares to it).
+local function Remember(itemID, ladder)
+    local total = 0
+    for _, t in ipairs(ladder) do total = total + t.qty end
+    if total <= 0 then return end
+    local half, acc = total / 2, 0
+    for _, t in ipairs(ladder) do
+        acc = acc + t.qty
+        if acc >= half then
+            settings.ahPrice[itemID] = { p = t.price, t = time() }
+            break
+        end
+    end
+end
+F.Remember = Remember
+
+local function PrunePrices()
+    local list = {}
+    for id, v in pairs(settings.ahPrice) do list[#list + 1] = { id = id, t = v.t or 0 } end
+    if #list <= PRICE_MAX then return end
+    table.sort(list, function(a, b) return a.t < b.t end)
+    for i = 1, #list - PRICE_MAX do settings.ahPrice[list[i].id] = nil end
+end
+
 local function BuildLadder(prices)
     local ladder = {}
     for price, qty in pairs(prices) do
@@ -213,9 +245,23 @@ function F:Search(itemID)
     return true
 end
 
-local function NextSearch()
+local NextSearch
+local function SearchWithTimeout(id)
+    F:Search(id)
+    C_Timer.After(4, function() if searching == id then NextSearch() end end)   -- no answer (not a commodity?)
+end
+
+NextSearch = function()
     local id = table.remove(searchQueue, 1)
-    if id then F:Search(id) else searching = nil end
+    if id then
+        SearchWithTimeout(id)
+    else
+        searching = nil
+        if quick and quick.phase == "search" then
+            print(PREFIX .. L.AH_QUICK_DONE:format(quick.n or 0, #results))
+            quick = nil
+        end
+    end
     F:Render()
 end
 
@@ -238,6 +284,7 @@ local function ReadSearch(itemID)
         end
     end
     ladders[itemID] = BuildLadder(prices)
+    if #ladders[itemID] > 0 then Remember(itemID, ladders[itemID]) end
     UpdateItem(itemID)
 end
 
@@ -271,6 +318,7 @@ local function ScanDone()
         if it.stack then
             names[itemID] = names[itemID] or it.name
             local ladder = BuildLadder(it.prices)
+            if #ladder >= 1 then Remember(itemID, ladder) end
             if #ladder >= 2 then
                 ladders[itemID] = ladder
                 count = count + 1
@@ -280,6 +328,7 @@ local function ScanDone()
         end
     end
     Sort()
+    PrunePrices()
     print(PREFIX .. L.AH_SCAN_DONE:format(s.n, count, sug))
     F:Render()
 end
@@ -307,6 +356,80 @@ local function ScanStep()
         ScanDone()
     end
 end
+
+---------------------------------------------------------------------------
+-- Quick scan (no 15 min limit): an empty browse search lists every item with
+-- its lowest price; items 20% or more under their remembered usual price
+-- (plus your search list) are then searched one by one for the full price
+-- ladder. Needs a full scan or searches first to know usual prices.
+---------------------------------------------------------------------------
+local function QuickPick()
+    if not quick or quick.phase ~= "browse" then return end
+    quick.phase = "search"
+    local cands, known = {}, 0
+    for id, b in pairs(quick.seen) do
+        local m = settings.ahPrice[id]
+        if m and m.p and m.p > 0 then
+            known = known + 1
+            if (b.qty or 0) >= 2 and b.min and b.min <= m.p * (1 - QUICK_DROP) then
+                cands[#cands + 1] = { id = id, r = b.min / m.p }
+            end
+        end
+    end
+    table.sort(cands, function(a, b) return a.r < b.r end)
+    wipe(searchQueue)
+    wipe(results)
+    local inQueue = {}
+    for i = 1, math.min(#cands, QUICK_MAX) do
+        searchQueue[#searchQueue + 1] = cands[i].id
+        inQueue[cands[i].id] = true
+    end
+    for _, id in ipairs(settings.ahWatch) do
+        if not inQueue[id] then searchQueue[#searchQueue + 1] = id; inQueue[id] = true end
+    end
+    quick.n = #searchQueue
+    local items = 0
+    for _ in pairs(quick.seen) do items = items + 1 end
+    print(PREFIX .. L.AH_QUICK_FOUND:format(items, known, #cands))
+    if known == 0 then print(PREFIX .. L.AH_QUICK_NOHIST) end
+    panelTab = "scan"
+    NextSearch()
+end
+
+local function QuickRead()
+    if not quick or quick.phase ~= "browse" then return end
+    local res = Call("C_AuctionHouse.GetBrowseResults")
+    if type(res) == "table" then
+        for _, r in ipairs(res) do
+            local id = r.itemKey and r.itemKey.itemID
+            if id and r.minPrice then
+                local b = quick.seen[id]
+                if not b or r.minPrice < b.min then
+                    quick.seen[id] = { min = r.minPrice, qty = r.totalQuantity or 0 }
+                end
+            end
+        end
+    end
+    F:Render()
+    if Call("C_AuctionHouse.HasFullBrowseResults") then
+        QuickPick()
+    else
+        Call("C_AuctionHouse.RequestMoreBrowseResults")
+    end
+end
+
+function F:QuickScan()
+    if quick or scanning then return end
+    if not Fn("C_AuctionHouse.SendBrowseQuery") then return end
+    quick = { phase = "browse", seen = {} }
+    browse.text = nil
+    Call("C_AuctionHouse.SendBrowseQuery", { searchString = "", sorts = Sorts(), filters = {}, itemClassFilters = {} })
+    local my = quick
+    C_Timer.After(30, function() if quick == my and quick.phase == "browse" then QuickPick() end end)
+    F:Render()
+end
+
+function F:QuickState() return quick end
 
 ---------------------------------------------------------------------------
 -- Buy: the game quotes the real price, the player confirms.
@@ -556,7 +679,6 @@ end
 ---------------------------------------------------------------------------
 local W_ROWS, W_ROW_H = 10, 22
 local watchOffset, watchIds, rowEntry = 0, {}, {}
-local browse = { text = nil, ids = {} }   -- AH name search for the search list
 local suggest = {}               -- autocomplete entries shown under the box
 
 function F:Watch() return settings.ahWatch end
@@ -908,6 +1030,14 @@ end
 F.Entries = Entries
 
 local function Status()
+    if quick then
+        if quick.phase == "browse" then
+            local n = 0
+            for _ in pairs(quick.seen) do n = n + 1 end
+            return L.AH_QUICK_BROWSE:format(n)
+        end
+        return L.AH_QUICK_SEARCH:format((quick.n or 0) - #searchQueue, quick.n or 0)
+    end
     if scanning then
         if scanning.phase == "wait" then return L.AH_SCAN_WAITING end
         return L.AH_SCANNING:format(scanning.i or 0, scanning.n or 0)
@@ -934,7 +1064,8 @@ function F:Render()
     panel.status:SetText(Status())
     local left = F:ScanLeft()
     panel.scan:SetText(left > 0 and L.AH_SCAN_IN:format(math.ceil(left / 60)) or L.AH_SCAN)
-    panel.scan:SetEnabled(left <= 0 and not scanning)
+    panel.scan:SetEnabled(left <= 0 and not scanning and not quick)
+    panel.quick:SetEnabled(not quick and not scanning)
     panel.empty:SetShown(#list == 0)
     panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or L.AH_EMPTY)
     panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
@@ -1009,28 +1140,39 @@ local function BuildPanel()
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
+    panel.quick = CreateFrame("Button", "MilkshaksonTraderAHQuick", panel, "UIPanelButtonTemplate")
+    panel.quick:SetSize(152, 22)
+    panel.quick:SetPoint("TOPLEFT", 10, -30)
+    panel.quick:SetText(L.AH_QUICK)
+    panel.quick:SetScript("OnClick", function() F:QuickScan() end)
+    panel.quick:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.AH_QUICK_TIP, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    panel.quick:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.scan = CreateFrame("Button", "MilkshaksonTraderAHScan", panel, "UIPanelButtonTemplate")
-    panel.scan:SetSize(100, 22)
-    panel.scan:SetPoint("TOPLEFT", 10, -30)
+    panel.scan:SetSize(152, 22)
+    panel.scan:SetPoint("LEFT", panel.quick, "RIGHT", 6, 0)
     panel.scan:SetScript("OnClick", function() F:Scan() end)
     panel.watch = CreateFrame("Button", "MilkshaksonTraderAHWatch", panel, "UIPanelButtonTemplate")
-    panel.watch:SetSize(100, 22)
-    panel.watch:SetPoint("LEFT", panel.scan, "RIGHT", 6, 0)
+    panel.watch:SetSize(152, 22)
+    panel.watch:SetPoint("TOPLEFT", 10, -56)
     panel.watch:SetText(L.AH_WATCH)
     panel.watch:SetScript("OnClick", function() F:SearchWatch() end)
     panel.list = CreateFrame("Button", "MilkshaksonTraderAHList", panel, "UIPanelButtonTemplate")
-    panel.list:SetSize(100, 22)
+    panel.list:SetSize(152, 22)
     panel.list:SetPoint("LEFT", panel.watch, "RIGHT", 6, 0)
     panel.list:SetText(L.AH_WATCH_EDIT)
     panel.list:SetScript("OnClick", function() F:ToggleWatchFrame() end)
     panel.status = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.status:SetPoint("TOPLEFT", 12, -58)
+    panel.status:SetPoint("TOPLEFT", 12, -84)
     panel.status:SetPoint("RIGHT", -12, 0)
     panel.status:SetJustifyH("LEFT")
     panel.gold = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.gold:SetPoint("TOPLEFT", 12, -82)
+    panel.gold:SetPoint("TOPLEFT", 12, -108)
     local spend = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    spend:SetPoint("TOPLEFT", 160, -82)
+    spend:SetPoint("TOPLEFT", 160, -108)
     spend:SetText(L.AH_SPEND)
     panel.budget = CreateFrame("EditBox", "MilkshaksonTraderAHBudget", panel, "InputBoxTemplate")
     panel.budget:SetSize(90, 18)
@@ -1055,7 +1197,7 @@ local function BuildPanel()
     local function Tab(key, label, x)
         local b = CreateFrame("Button", "MilkshaksonTraderAHTab" .. key, panel, "UIPanelButtonTemplate")
         b:SetSize(150, 22)
-        b:SetPoint("TOPLEFT", x, -102)
+        b:SetPoint("TOPLEFT", x, -128)
         b:SetText(label)
         b:SetScript("OnClick", function() F:SetTab(key) end)
         panel.tabs[key] = b
@@ -1063,7 +1205,7 @@ local function BuildPanel()
     Tab("scan", L.AH_TAB_SCAN, 10)
     Tab("list", L.AH_TAB_LIST, 166)
     panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    panel.empty:SetPoint("TOPLEFT", 12, -138)
+    panel.empty:SetPoint("TOPLEFT", 12, -164)
     panel.empty:SetPoint("RIGHT", -12, 0)
     panel.empty:SetJustifyH("LEFT")
     panel.empty:SetText(L.AH_EMPTY)
@@ -1132,7 +1274,7 @@ function F:OnEvent(event, ...)
             watchFrame:Hide()
         end
         if confirm and confirm:IsShown() then confirm:Hide() end
-        scanning, searching, quote, posting = nil, nil, nil, nil
+        scanning, searching, quote, posting, quick = nil, nil, nil, nil, nil
         wipe(searchQueue)
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         if scanning and scanning.phase == "wait" then
@@ -1167,7 +1309,13 @@ function F:OnEvent(event, ...)
         F:Render()
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
         or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
-        if browse.text and watchFrame and watchFrame:IsShown() then ReadBrowse() end
+        if quick and quick.phase == "browse" then
+            if event ~= "ITEM_KEY_ITEM_INFO_RECEIVED" then QuickRead() end
+        elseif browse.text and watchFrame and watchFrame:IsShown() then
+            ReadBrowse()
+        end
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if searching then C_Timer.After(0.3, NextSearch) end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if watchFrame and watchFrame:IsShown() then F:RenderWatch() end
     elseif event == "PLAYER_MONEY" then
