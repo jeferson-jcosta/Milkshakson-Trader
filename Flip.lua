@@ -18,7 +18,8 @@ local CHUNK = 500
 local TOP = 50
 local ROWS = 8
 local ROW_H = 42
-local PW, PH = 330, 430
+local PW, PH = 330, 456
+local TOP_Y = -102          -- first row
 
 F.DEFAULTS = {
     ahPanel = true,       -- panel beside the Auction House
@@ -26,7 +27,7 @@ F.DEFAULTS = {
     ahMinProfit = 100,    -- copper
     ahMinPct = 10,        -- % of the money spent
     ahDuration = 1,       -- 1/2/3 = shortest/middle/longest
-    ahMaxSpend = 0,       -- copper, 0 = all the gold on the character
+    ahMaxSpend = 0,       -- copper, 0 = all the gold on the character ("Spend now" box)
     ahLastScan = 0,
 }
 
@@ -34,7 +35,7 @@ F.EVENTS = {
     "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
     "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
     "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_AUCTION_CREATED",
-    "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED",
+    "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
 }
 
 local settings
@@ -141,6 +142,22 @@ end
 local function Sort()
     table.sort(results, function(a, b) return a.profit > b.profit end)
     for i = #results, TOP + 1, -1 do results[i] = nil end
+end
+
+-- Budget or gold changed: evaluate every known price ladder again.
+function F:Reevaluate()
+    wipe(results)
+    for itemID in pairs(ladders) do
+        local r = Evaluate(itemID)
+        if r then results[#results + 1] = r end
+    end
+    Sort()
+    F:Render()
+end
+
+function F:SetBudget(copper)
+    settings.ahMaxSpend = math.max(0, copper or 0)
+    F:Reevaluate()
 end
 
 local function UpdateItem(itemID)
@@ -539,6 +556,10 @@ function F:Render()
     panel.scan:SetText(left > 0 and L.AH_SCAN_IN:format(math.ceil(left / 60)) or L.AH_SCAN)
     panel.scan:SetEnabled(left <= 0 and not scanning)
     panel.empty:SetShown(#list == 0)
+    panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
+    if not panel.budget:HasFocus() then
+        panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
+    end
     for i = 1, ROWS do
         local row, e = rows[i], list[i + offset]
         row.e = e
@@ -596,15 +617,39 @@ local function BuildPanel()
     panel.status:SetPoint("TOPLEFT", 12, -58)
     panel.status:SetPoint("RIGHT", -12, 0)
     panel.status:SetJustifyH("LEFT")
+    panel.gold = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.gold:SetPoint("TOPLEFT", 12, -82)
+    local spend = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    spend:SetPoint("TOPLEFT", 160, -82)
+    spend:SetText(L.AH_SPEND)
+    panel.budget = CreateFrame("EditBox", "MilkshaksonTraderAHBudget", panel, "InputBoxTemplate")
+    panel.budget:SetSize(90, 18)
+    panel.budget:SetPoint("LEFT", spend, "RIGHT", 8, 0)
+    panel.budget:SetAutoFocus(false)
+    local function Apply(self)
+        F:SetBudget(ParseMoney(self:GetText()) or 0)
+        self:ClearFocus()
+    end
+    panel.budget:SetScript("OnEnterPressed", Apply)
+    panel.budget:SetScript("OnEditFocusLost", function(self)
+        if (ParseMoney(self:GetText()) or 0) ~= (settings.ahMaxSpend or 0) then F:SetBudget(ParseMoney(self:GetText()) or 0) end
+    end)
+    panel.budget:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    panel.budget:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.AH_SPEND_TIP, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    panel.budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    panel.empty:SetPoint("TOPLEFT", 12, -84)
+    panel.empty:SetPoint("TOPLEFT", 12, -110)
     panel.empty:SetPoint("RIGHT", -12, 0)
     panel.empty:SetJustifyH("LEFT")
     panel.empty:SetText(L.AH_EMPTY)
     for i = 1, ROWS do
         local row = CreateFrame("Frame", nil, panel)
         row:SetSize(PW - 20, ROW_H)
-        row:SetPoint("TOPLEFT", 10, -76 - (i - 1) * ROW_H)
+        row:SetPoint("TOPLEFT", 10, TOP_Y - (i - 1) * ROW_H)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(30, 30)
         row.icon:SetPoint("LEFT", 0, 0)
@@ -683,5 +728,7 @@ function F:OnEvent(event, ...)
         ReadMail()
     elseif event == "BAG_UPDATE_DELAYED" then
         F:Render()
+    elseif event == "PLAYER_MONEY" then
+        if panel and panel:IsShown() then F:Reevaluate() end
     end
 end
