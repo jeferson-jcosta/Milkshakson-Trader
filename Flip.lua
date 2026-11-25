@@ -574,27 +574,11 @@ function F:DoPost(itemID, qty, unit, confirm, retried)
     -- one stack per posting: a quantity bigger than the stack is ignored by the game
     -- (seen 2026-11-25: 7 elixirs in stacks of 5+2 -> no answer; 3 fireworks in one stack -> posted)
     if stack and qty > stack then qty = stack; d.qty, d.split = qty, true end
-    if Call("C_AuctionHouse.SupportsCopperValues") == false and unit % 100 ~= 0 then
-        unit = math.ceil(unit / 100) * 100      -- this AH only takes whole silver
-        d.unit, d.rounded = unit, true
-    end
-    local valid = Call("C_AuctionHouse.IsSellItemValid", loc, false)
-    d.valid = valid
-    if valid == false then d.fail = "invalid"; Say(L.AH_POST_INVALID); return end
+    -- Same order as Blizzard's Sell tab: nothing but the item status before the call
+    -- (the 3 fireworks posted with a direct call; with extra checks first the elixir got no answer).
     local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
     d.status = status
     local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
-    -- the AH answers one request at a time: wait until it is ready (once)
-    if Call("C_AuctionHouse.IsThrottledMessageSystemReady") == false and not confirm and not retried then
-        d.waited = true
-        F.retryPost = { itemID = itemID, qty = qty, unit = unit }
-        Say(L.AH_POST_WAIT)
-        C_Timer.After(3, function()
-            local r = F.retryPost
-            if r then F.retryPost = nil; F:DoPost(r.itemID, r.qty, r.unit, false, true) end
-        end)
-        return
-    end
     posting = { itemID = itemID, qty = qty, unit = unit, isItem = isItem }
     local fn = isItem and (confirm and "C_AuctionHouse.ConfirmPostItem" or "C_AuctionHouse.PostItem")
         or (confirm and "C_AuctionHouse.ConfirmPostCommodity" or "C_AuctionHouse.PostCommodity")
@@ -607,6 +591,12 @@ function F:DoPost(itemID, qty, unit, confirm, retried)
         ok, ret = pcall(f, loc, settings.ahDuration, qty, unit)
     end
     d.call, d.ok, d.ret = fn, ok, ok and tostring(ret) or nil
+    -- diagnostics after the call
+    d.valid = Call("C_AuctionHouse.IsSellItemValid", loc, false)
+    d.copper = Call("C_AuctionHouse.SupportsCopperValues")
+    d.ready = Call("C_AuctionHouse.IsThrottledMessageSystemReady")
+    d.available = Call("C_AuctionHouse.GetAvailablePostCount", loc)
+    d.duration = settings.ahDuration
     if not ok then
         d.fail = tostring(ret)
         posting = nil
