@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Buy: when the prices of the item are older than a minute (from a scan), the first click checks the current prices and updates the row (or says the flip is gone); a second click buys.
 - Selling: the "Sell tab" button puts the item in the game's Sell tab with the suggested price and quantity; you check it and click the game's Create Auction. (Posting straight from an addon is ignored by the game on Forever.)
 - All Trader messages also go to the "Milkshakson-Addons" conversation in Milkshakson-Phone when it is installed (optional).
 - Post: one stack per posting (a quantity bigger than the stack got no answer from the game; press Post again for the next stack); PostCommodity's return value is "needs confirmation" (per Blizzard's API doc), now handled with our confirm; when the Auction House is busy it retries once after 3 s; Blizzard's own post warning popup is replaced by ours.

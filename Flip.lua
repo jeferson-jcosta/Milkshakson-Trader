@@ -48,6 +48,8 @@ local quick                      -- quick scan state
 local browse = { text = nil, ids = {} }   -- AH name search for the search list
 local panelTab = "scan"          -- "scan" (whole AH) or "list" (my search list)
 local ladders, names = {}, {}
+local ladderAt = {}              -- itemID -> GetTime() of the last price search (fresh prices)
+local FRESH = 60                 -- seconds a search stays fresh for buying
 local results = {}
 local scanning, quote, posting
 local searchQueue, searching = {}, nil
@@ -304,6 +306,7 @@ local function ReadSearch(itemID)
         end
     end
     ladders[itemID] = BuildLadder(prices)
+    ladderAt[itemID] = GetTime()
     if #ladders[itemID] > 0 then Remember(itemID, ladders[itemID]) end
     UpdateItem(itemID)
 end
@@ -482,6 +485,14 @@ end
 
 function F:Buy(r)
     if quote then return end
+    -- Scans get old fast: other players list and buy. Refresh this item first;
+    -- the row shows the new numbers and a second click buys.
+    if not ladderAt[r.itemID] or GetTime() - ladderAt[r.itemID] > FRESH then
+        F.refreshing = r.itemID
+        F:Search(r.itemID)
+        Say(L.AH_REFRESH:format(ItemName(r.itemID)))
+        return
+    end
     quote = { itemID = r.itemID, qty = r.qty, r = r }
     Call("C_AuctionHouse.StartCommoditiesPurchase", r.itemID, r.qty)
 end
@@ -566,14 +577,24 @@ function F:Post(itemID)
     local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
     local sf = isItem and ahf.ItemSellFrame or ahf.CommoditiesSellFrame
     -- the Sell tab fills in the market price when its search answers: set ours after it
+    local d = { time = time(), itemID = itemID, price = price, qty = qty, tries = {} }
+    settings.ahLastSell = d
     local function Fill()
-        if not (sf and sf:IsShown()) then return end
-        if sf.PriceInput and sf.PriceInput.SetAmount then pcall(sf.PriceInput.SetAmount, sf.PriceInput, price) end
-        if sf.QuantityInput and sf.QuantityInput.SetQuantity then pcall(sf.QuantityInput.SetQuantity, sf.QuantityInput, qty) end
+        local t = { at = GetTime(), shown = sf and sf:IsShown() or false,
+            price = sf and sf.PriceInput ~= nil, setAmount = sf and sf.PriceInput and sf.PriceInput.SetAmount ~= nil }
+        if t.shown then
+            if t.setAmount then t.okPrice = pcall(sf.PriceInput.SetAmount, sf.PriceInput, price) end
+            if sf.QuantityInput and sf.QuantityInput.SetQuantity then t.okQty = pcall(sf.QuantityInput.SetQuantity, sf.QuantityInput, qty) end
+            if sf.PriceInput and sf.PriceInput.GetAmount then
+                local ok, v = pcall(sf.PriceInput.GetAmount, sf.PriceInput)
+                t.read = ok and v or nil
+            end
+        end
+        d.tries[#d.tries + 1] = t
     end
+    -- the tab fills in its own price when its search answers: set ours again after it
     Fill()
-    C_Timer.After(0.8, Fill)
-    C_Timer.After(2, Fill)
+    for _, delay in ipairs({ 0.3, 0.8, 1.5, 3, 5 }) do C_Timer.After(delay, Fill) end
     posting = { itemID = itemID, qty = qty, unit = price, prepared = true }
     local mine = posting
     C_Timer.After(180, function() if posting == mine then posting = nil end end)
@@ -1440,6 +1461,16 @@ function F:OnEvent(event, ...)
         local itemID = ...
         if itemID then
             ReadSearch(itemID)
+            if F.refreshing == itemID then
+                F.refreshing = nil
+                local r = Evaluate(itemID)
+                if r then
+                    Say(L.AH_REFRESHED:format(ItemName(itemID), r.qty, Money(r.maxPrice), Money(r.resale), Money(r.profit)))
+                else
+                    local l = ladders[itemID]
+                    Say(L.AH_GONE:format(ItemName(itemID), (l and l[1]) and Money(l[1].price) or "-"))
+                end
+            end
             if searching == itemID then C_Timer.After(0.5, NextSearch) end
             F:Render()
         end
