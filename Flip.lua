@@ -90,7 +90,17 @@ function F.Analyze(ladder, o)
         q, cost = q + t.qty, cost + t.price * t.qty
         if (o.maxSpend or 0) > 0 and cost > o.maxSpend then break end
         local resale = ladder[k + 1].price - 1
-        if resale > t.price then
+        -- The price we undercut must be a real market price: enough units listed
+        -- near it (within +50%), at least a quarter of what we would buy.
+        -- A single overpriced listing above a cheap wall is not.
+        local need = math.max(1, math.ceil(q * (o.depth or 0.25)))
+        local have, lim = 0, ladder[k + 1].price * 1.5
+        for j = k + 1, #ladder do
+            if ladder[j].price > lim then break end
+            have = have + ladder[j].qty
+            if have >= need then break end
+        end
+        if resale > t.price and have >= need then
             local net = math.floor(q * resale * (1 - o.cut))
             if net - cost >= (o.minProfit or 0) then
                 local dep = o.deposit and o.deposit(q) or 0
@@ -366,11 +376,25 @@ end
 -- Post: price prefilled (1c under the cheapest listing, else the planned
 -- resale), editable; the player confirms.
 ---------------------------------------------------------------------------
+-- Lowest price that does not lose money on what you paid: cost + deposit,
+-- after the cut, +1c.
+function F:BreakEven(itemID)
+    local h = settings.ahHold[itemID]
+    if not (h and h.qty and h.qty > 0) then return 0 end
+    local per = h.cost / h.qty
+    local dep = DepositFn(itemID)(100) / 100
+    return math.ceil((per + dep) / (1 - F:Cut())) + 1
+end
+
+-- Price to post at: 1c under the cheapest listing, never below break-even.
+-- Second value: true when the market is below your break-even (better wait).
 function F:PostPrice(itemID)
     local ladder = ladders[itemID]
     local h = settings.ahHold[itemID]
-    if ladder and ladder[1] then return math.max(1, ladder[1].price - 1) end
-    return h and h.resale or 0
+    local floor = F:BreakEven(itemID)
+    local price = (ladder and ladder[1]) and math.max(1, ladder[1].price - 1) or (h and h.resale) or 0
+    if price < floor then return floor, true end
+    return price, false
 end
 
 function F:Post(itemID)
@@ -378,10 +402,11 @@ function F:Post(itemID)
     local bag = BagCount(itemID)
     if bag <= 0 then print(PREFIX .. L.AH_IN_MAIL); return end
     local qty = h and math.min(bag, math.max(1, h.qty - (h.posted or 0))) or bag
-    local price = F:PostPrice(itemID)
+    local price, under = F:PostPrice(itemID)
     local name = (h and h.name) or ItemName(itemID)
     local per = h and h.qty > 0 and math.floor(h.cost / h.qty) or 0
     local text = L.AH_POST_ASK:format(qty, name, Money(per), Money(DepositFn(itemID)(qty)))
+    if under then text = text .. "\n" .. L.AH_UNDER_ASK end
     F:Confirm(text, price, function(unit)
         local loc = BagLocation(itemID)
         if not loc or not unit or unit <= 0 then return end
@@ -931,10 +956,11 @@ function F:Render()
             elseif e.kind == "hold" then
                 local h = e.h
                 local bag = BagCount(e.itemID)
-                local price = F:PostPrice(e.itemID)
+                local price, under = F:PostPrice(e.itemID)
                 local per = h.qty > 0 and math.floor(h.cost / h.qty) or 0
                 row.name:SetText(h.name or ItemName(e.itemID))
-                row.line:SetText(L.AH_HOLD_LINE:format(h.qty, Money(per), bag, Money(price)))
+                row.line:SetText(L.AH_HOLD_LINE:format(h.qty, Money(per), bag, Money(price))
+                    .. (under and (" " .. L.AH_UNDER) or ""))
                 row.btn:SetText(L.AH_POST)
                 row.btn:SetEnabled(bag > 0)
             else

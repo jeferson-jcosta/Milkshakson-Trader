@@ -1,6 +1,8 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Suggestions ignore fake resale prices: the price to undercut must have real supply near it (within +50%, at least a quarter of what you would buy). A single overpriced listing above a cheap wall no longer gives "12963%" suggestions.
+- Posting never suggests a price below your break-even (what you paid + deposit, after the cut); when the market is below it, the row and the confirmation warn you.
 - AH panel tabs: "Whole AH (scan)" and "My list". "Search my list" opens the list tab: every item of your list with its suggestion, or its cheapest price when there is no profitable flip.
 - Search list: type part of a name and pick from the suggestions (items from your scans, searches, bags and list; with the Auction House open it also searches the AH by name). Enter adds the first suggestion.
 - Everything the slash commands do is also in the interface: AH panel "My list" button opens the search list (add by dragging an item onto it, or by ID or name; x removes); options page buttons for the AH panel, the search list, AH/trade API checks, status and window reset. Changing the AH options recalculates the suggestions.
