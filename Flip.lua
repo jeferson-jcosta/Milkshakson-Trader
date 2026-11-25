@@ -458,17 +458,22 @@ local function BagCount(itemID)
     return Call("C_Item.GetItemCount", itemID) or Call("GetItemCount", itemID) or 0
 end
 
+-- Biggest unlocked stack of the item in the bags: location + its count.
 local function BagLocation(itemID)
     local last = math.max(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4, 5)   -- 5 = reagent bag
+    local bb, bs, bc
     for bag = 0, last do
         local n = Call("C_Container.GetContainerNumSlots", bag) or 0
         for slot = 1, n do
             local info = Call("C_Container.GetContainerItemInfo", bag, slot)
             if type(info) == "table" and info.itemID == itemID and not info.isLocked then
-                return ItemLocation and ItemLocation:CreateFromBagAndSlot(bag, slot) or { bag = bag, slot = slot }
+                local c = info.stackCount or 1
+                if not bc or c > bc then bb, bs, bc = bag, slot, c end
             end
         end
     end
+    if not bb then return nil end
+    return ItemLocation and ItemLocation:CreateFromBagAndSlot(bb, bs) or { bag = bb, slot = bs }, bc
 end
 
 local function ProfitAt(qty, unit, cost, itemID)
@@ -563,9 +568,12 @@ function F:DoPost(itemID, qty, unit, confirm, retried)
     local d = { time = time(), itemID = itemID, qty = qty, unit = unit, events = {} }
     settings.ahLastPost = d
     if not unit or unit <= 0 then d.fail = "price"; Say(L.AH_POST_BADPRICE); return end
-    local loc = BagLocation(itemID)
-    d.loc = loc ~= nil
+    local loc, stack = BagLocation(itemID)
+    d.loc, d.stack = loc ~= nil, stack
     if not loc then d.fail = "bags"; Say(L.AH_POST_NOITEM); return end
+    -- one stack per posting: a quantity bigger than the stack is ignored by the game
+    -- (seen 2026-11-25: 7 elixirs in stacks of 5+2 -> no answer; 3 fireworks in one stack -> posted)
+    if stack and qty > stack then qty = stack; d.qty, d.split = qty, true end
     if Call("C_AuctionHouse.SupportsCopperValues") == false and unit % 100 ~= 0 then
         unit = math.ceil(unit / 100) * 100      -- this AH only takes whole silver
         d.unit, d.rounded = unit, true
@@ -605,11 +613,12 @@ function F:DoPost(itemID, qty, unit, confirm, retried)
         Say(L.AH_POST_FAILED:format(tostring(ret)))
         return
     end
-    if ret == false then
-        -- the game refused it right away (Blizzard's own Sell tab does the same check)
-        d.fail = "refused"
+    if ret == true and not confirm then
+        -- needsConfirmation (price far from the market): ask, then ConfirmPost*
+        d.events[#d.events + 1] = "needsConfirmation"
         posting = nil
-        Say(L.AH_POST_REFUSED:format(qty, Money(unit), settings.ahDuration))
+        if StaticPopup_Hide then pcall(StaticPopup_Hide, "AUCTION_HOUSE_POST_WARNING") end
+        F:Confirm(L.AH_POST_WARN, nil, function() F:DoPost(itemID, qty, unit, true) end)
         return
     end
     local mine = posting
@@ -617,7 +626,7 @@ function F:DoPost(itemID, qty, unit, confirm, retried)
         if posting == mine then
             posting = nil
             d.fail = d.fail or "no reply"
-            Say(L.AH_POST_NOREPLY)
+            Say(L.AH_POST_NOREPLY:format(qty, Money(unit)))
         end
     end)
 end
@@ -628,7 +637,8 @@ local function Posted()
     if not p then return end
     local h = settings.ahHold[p.itemID]
     if h then h.posted = (h.posted or 0) + p.qty end
-    Say(L.AH_POSTED:format(p.qty, (h and h.name) or ItemName(p.itemID), Money(p.unit)))
+    Say(L.AH_POSTED:format(p.qty, ItemName(p.itemID), Money(p.unit)))
+    if BagCount(p.itemID) > 0 and h and (h.posted or 0) < h.qty then Say(L.AH_POST_MORE) end
     F:Render()
 end
 
