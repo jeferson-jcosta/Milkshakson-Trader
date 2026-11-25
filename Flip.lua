@@ -572,7 +572,7 @@ function F:DoPost(itemID, qty, unit, confirm, retried)
     d.loc, d.stack = loc ~= nil, stack
     if not loc then d.fail = "bags"; Say(L.AH_POST_NOITEM); return end
     -- one stack per posting: a quantity bigger than the stack is ignored by the game
-    -- (seen 2026-11-25: 7 elixirs in stacks of 5+2 -> no answer; 3 fireworks in one stack -> posted)
+    -- (safe default; Blizzard's Sell tab also posts from one item location)
     if stack and qty > stack then qty = stack; d.qty, d.split = qty, true end
     -- Same order as Blizzard's Sell tab: nothing but the item status before the call
     -- (the 3 fireworks posted with a direct call; with extra checks first the elixir got no answer).
