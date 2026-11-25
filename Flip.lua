@@ -1,0 +1,687 @@
+-- Auction House flips: buy the cheap tiers of a stackable item and resell just
+-- under the next tier, net of the AH cut and the deposit. Suggestions only:
+-- every purchase and every posting is confirmed by the player (Confirm button).
+--
+-- Data comes from the game alone: C_AuctionHouse full scan (ReplicateItems,
+-- throttled by the game) or price searches of a watch list, the deposit from
+-- CalculateCommodityDeposit, the real cut from the "auction successful" mails
+-- (GetInboxInvoiceInfo). Purchases and sales are saved as Trader records
+-- (type ah_buy / ah_sale) so the history shows the real profit.
+local _, ns = ...
+local L = ns.L
+local F = {}
+ns.Flip = F
+
+local PREFIX = "|cff33ff99[Trader]|r "
+local SCAN_COOLDOWN = 15 * 60
+local CHUNK = 500
+local TOP = 50
+local ROWS = 8
+local ROW_H = 42
+local PW, PH = 330, 430
+
+F.DEFAULTS = {
+    ahPanel = true,       -- panel beside the Auction House
+    ahCut = 5,            -- % taken from a sale until learned from a sale mail
+    ahMinProfit = 100,    -- copper
+    ahMinPct = 10,        -- % of the money spent
+    ahDuration = 1,       -- 1/2/3 = shortest/middle/longest
+    ahMaxSpend = 0,       -- copper, 0 = all the gold on the character
+    ahLastScan = 0,
+}
+
+F.EVENTS = {
+    "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
+    "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_AUCTION_CREATED",
+    "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED",
+}
+
+local settings
+local ladders, names = {}, {}
+local results = {}
+local scanning, quote, posting
+local searchQueue, searching = {}, nil
+local panel, rows, offset, entries = nil, {}, 0, {}
+local confirm
+
+local function Money(c) return ns.Money and ns.Money(c) or (tostring(c) .. "c") end
+local function Fn(path)
+    local v = _G
+    for part in path:gmatch("[^%.]+") do
+        if type(v) ~= "table" then return nil end
+        v = v[part]
+    end
+    if type(v) == "function" then return v end
+end
+local function Call(path, ...)
+    local f = Fn(path)
+    if not f then return nil end
+    local r = { pcall(f, ...) }
+    if not r[1] then return nil end
+    return unpack(r, 2, table.maxn and table.maxn(r) or #r)
+end
+
+function F:Init(s)
+    settings = s
+    for k, v in pairs(F.DEFAULTS) do
+        if settings[k] == nil then settings[k] = v end
+    end
+    settings.ahWatch = settings.ahWatch or { 2589 }
+    settings.ahHold = settings.ahHold or {}
+    settings.ahMailSeen = settings.ahMailSeen or {}
+end
+
+function F:Cut() return (settings.ahCutLearned or settings.ahCut or 5) / 100 end
+
+---------------------------------------------------------------------------
+-- Analysis (pure): ladder = { {price=, qty=}, ... } cheapest first.
+-- Buys tiers 1..k and resells 1c under tier k+1; returns the best k.
+---------------------------------------------------------------------------
+function F.Analyze(ladder, o)
+    local best
+    local q, cost = 0, 0
+    for k = 1, #ladder - 1 do
+        local t = ladder[k]
+        q, cost = q + t.qty, cost + t.price * t.qty
+        if (o.maxSpend or 0) > 0 and cost > o.maxSpend then break end
+        local resale = ladder[k + 1].price - 1
+        if resale > t.price then
+            local net = math.floor(q * resale * (1 - o.cut))
+            if net - cost >= (o.minProfit or 0) then
+                local dep = o.deposit and o.deposit(q) or 0
+                local profit = net - cost - dep
+                if profit >= (o.minProfit or 0) and profit * 100 >= (o.minPct or 0) * cost
+                    and (not best or profit > best.profit) then
+                    best = { qty = q, cost = cost, maxPrice = t.price, tiers = k, resale = resale,
+                        net = net, deposit = dep, profit = profit, pct = cost > 0 and profit * 100 / cost or 0 }
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function DepositFn(itemID)
+    local per
+    return function(q)
+        if per == nil then
+            local v = Call("C_AuctionHouse.CalculateCommodityDeposit", itemID, settings.ahDuration, 100)
+            per = type(v) == "number" and v / 100 or 0
+        end
+        return math.ceil(per * q)
+    end
+end
+
+local function MaxSpend()
+    local m = settings.ahMaxSpend or 0
+    local gold = Call("GetMoney") or 0
+    if m <= 0 or m > gold then m = gold end
+    return m
+end
+
+local function Options(itemID)
+    return { cut = F:Cut(), minProfit = settings.ahMinProfit, minPct = settings.ahMinPct,
+        maxSpend = MaxSpend(), deposit = DepositFn(itemID) }
+end
+
+local function ItemName(itemID)
+    return names[itemID] or Call("C_Item.GetItemNameByID", itemID) or Call("C_Item.GetItemInfo", itemID)
+        or ("item:" .. itemID)
+end
+
+local function Evaluate(itemID)
+    local ladder = ladders[itemID]
+    if not ladder or #ladder < 2 then return nil end
+    local r = F.Analyze(ladder, Options(itemID))
+    if r then r.itemID, r.name = itemID, ItemName(itemID) end
+    return r
+end
+
+local function Sort()
+    table.sort(results, function(a, b) return a.profit > b.profit end)
+    for i = #results, TOP + 1, -1 do results[i] = nil end
+end
+
+local function UpdateItem(itemID)
+    for i = #results, 1, -1 do
+        if results[i].itemID == itemID then table.remove(results, i) end
+    end
+    local r = Evaluate(itemID)
+    if r then results[#results + 1] = r end
+    Sort()
+end
+
+function F:Results() return results end
+function F:Ladder(itemID) return ladders[itemID] end
+
+local function BuildLadder(prices)
+    local ladder = {}
+    for price, qty in pairs(prices) do
+        if qty > 0 then ladder[#ladder + 1] = { price = price, qty = qty } end
+    end
+    table.sort(ladder, function(a, b) return a.price < b.price end)
+    return ladder
+end
+
+---------------------------------------------------------------------------
+-- Price search of one item (and of the watch list, one at a time).
+---------------------------------------------------------------------------
+local function Sorts()
+    if Enum and Enum.AuctionHouseSortOrder then
+        return { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+    end
+    return {}
+end
+
+function F:Search(itemID)
+    local key = Call("C_AuctionHouse.MakeItemKey", itemID)
+    if not key then return false end
+    searching = itemID
+    Call("C_AuctionHouse.SendSearchQuery", key, Sorts(), false)
+    return true
+end
+
+local function NextSearch()
+    local id = table.remove(searchQueue, 1)
+    if id then F:Search(id) else searching = nil end
+    F:Render()
+end
+
+function F:SearchWatch()
+    wipe(searchQueue)
+    for _, id in ipairs(settings.ahWatch) do searchQueue[#searchQueue + 1] = id end
+    for id in pairs(settings.ahHold) do searchQueue[#searchQueue + 1] = id end
+    NextSearch()
+end
+
+local function ReadSearch(itemID)
+    local prices = {}
+    local n = Call("C_AuctionHouse.GetNumCommoditySearchResults", itemID) or 0
+    for i = 1, n do
+        local r = Call("C_AuctionHouse.GetCommoditySearchResultInfo", itemID, i)
+        if type(r) == "table" and r.unitPrice then
+            local q = (r.quantity or 0) - (r.numOwnerItems or 0)   -- never buy your own
+            prices[r.unitPrice] = (prices[r.unitPrice] or 0) + q
+        end
+    end
+    ladders[itemID] = BuildLadder(prices)
+    UpdateItem(itemID)
+end
+
+---------------------------------------------------------------------------
+-- Full scan (ReplicateItems): every auction, grouped by item.
+---------------------------------------------------------------------------
+function F:ScanLeft()
+    return math.max(0, (settings.ahLastScan or 0) + SCAN_COOLDOWN - time())
+end
+
+function F:Scan()
+    if scanning then return end
+    local left = F:ScanLeft()
+    if left > 0 then
+        print(PREFIX .. L.AH_SCAN_WAIT:format(math.ceil(left / 60)))
+        return
+    end
+    if not Fn("C_AuctionHouse.ReplicateItems") then return end
+    settings.ahLastScan = time()
+    scanning = { phase = "wait" }
+    Call("C_AuctionHouse.ReplicateItems")
+    F:Render()
+end
+
+local function ScanDone()
+    local s = scanning
+    scanning = nil
+    local count, sug = 0, 0
+    wipe(results)
+    for itemID, it in pairs(s.items) do
+        if it.stack then
+            names[itemID] = names[itemID] or it.name
+            local ladder = BuildLadder(it.prices)
+            if #ladder >= 2 then
+                ladders[itemID] = ladder
+                count = count + 1
+                local r = Evaluate(itemID)
+                if r then results[#results + 1] = r; sug = sug + 1 end
+            end
+        end
+    end
+    Sort()
+    print(PREFIX .. L.AH_SCAN_DONE:format(s.n, count, sug))
+    F:Render()
+end
+
+local function ScanStep()
+    local s = scanning
+    if not s then return end
+    local last = math.min(s.i + CHUNK, s.n) - 1
+    for i = s.i, last do
+        local name, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID =
+            Call("C_AuctionHouse.GetReplicateItemInfo", i)
+        if itemID and buyout and buyout > 0 and count and count > 0 and owner ~= s.me then
+            local it = s.items[itemID]
+            if not it then it = { name = name, prices = {} }; s.items[itemID] = it end
+            local unit = math.floor(buyout / count)
+            it.prices[unit] = (it.prices[unit] or 0) + count
+            if count > 1 then it.stack = true end
+        end
+    end
+    s.i = last + 1
+    if s.i < s.n then
+        F:Render()
+        C_Timer.After(0, ScanStep)
+    else
+        ScanDone()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Buy: the game quotes the real price, the player confirms.
+---------------------------------------------------------------------------
+local function BagCount(itemID)
+    return Call("C_Item.GetItemCount", itemID) or Call("GetItemCount", itemID) or 0
+end
+
+local function BagLocation(itemID)
+    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    for bag = 0, last do
+        local n = Call("C_Container.GetContainerNumSlots", bag) or 0
+        for slot = 1, n do
+            local info = Call("C_Container.GetContainerItemInfo", bag, slot)
+            if type(info) == "table" and info.itemID == itemID and not info.isLocked then
+                return ItemLocation and ItemLocation:CreateFromBagAndSlot(bag, slot) or { bag = bag, slot = slot }
+            end
+        end
+    end
+end
+
+local function ProfitAt(qty, unit, cost, itemID)
+    return math.floor(qty * unit * (1 - F:Cut())) - cost - DepositFn(itemID)(qty)
+end
+
+function F:Buy(r)
+    if quote then return end
+    quote = { itemID = r.itemID, qty = r.qty, r = r }
+    Call("C_AuctionHouse.StartCommoditiesPurchase", r.itemID, r.qty)
+end
+
+local function AskBuy(unit, total)
+    local q = quote
+    q.unit, q.total = unit, total
+    local r = q.r
+    local text = L.AH_BUY_ASK:format(q.qty, r.name, Money(total), Money(unit), Money(r.resale),
+        Money(ProfitAt(q.qty, r.resale, total, q.itemID)))
+    if total > r.cost then text = text .. "\n" .. L.AH_PRICE_UP:format(Money(r.cost)) end
+    F:Confirm(text, nil, function()
+        Call("C_AuctionHouse.ConfirmCommoditiesPurchase", q.itemID, q.qty)
+    end, function()
+        Call("C_AuctionHouse.CancelCommoditiesPurchase")
+        quote = nil
+    end)
+end
+
+local function Bought()
+    local q = quote
+    quote = nil
+    if not q then return end
+    local r = q.r
+    ns.Store:Add({
+        type = "ah_buy", with = L.AH_NAME,
+        char = Call("UnitName", "player"), realm = Call("GetRealmName"), faction = Call("UnitFactionGroup", "player"),
+        zone = Call("GetRealZoneText"),
+        gave = {}, gaveMoney = q.total or r.cost,
+        got = { { item = q.itemID, name = r.name, n = q.qty } }, gotMoney = 0,
+    })
+    local h = settings.ahHold[q.itemID] or { qty = 0, cost = 0, name = r.name }
+    h.qty, h.cost, h.resale, h.time = h.qty + q.qty, h.cost + (q.total or r.cost), r.resale, time()
+    settings.ahHold[q.itemID] = h
+    print(PREFIX .. L.AH_BOUGHT:format(q.qty, r.name, Money(q.total or r.cost)))
+    C_Timer.After(1, function() F:Search(q.itemID) end)
+    F:Render()
+end
+
+---------------------------------------------------------------------------
+-- Post: price prefilled (1c under the cheapest listing, else the planned
+-- resale), editable; the player confirms.
+---------------------------------------------------------------------------
+function F:PostPrice(itemID)
+    local ladder = ladders[itemID]
+    local h = settings.ahHold[itemID]
+    if ladder and ladder[1] then return math.max(1, ladder[1].price - 1) end
+    return h and h.resale or 0
+end
+
+function F:Post(itemID)
+    local h = settings.ahHold[itemID]
+    local bag = BagCount(itemID)
+    if bag <= 0 then print(PREFIX .. L.AH_IN_MAIL); return end
+    local qty = h and math.min(bag, math.max(1, h.qty - (h.posted or 0))) or bag
+    local price = F:PostPrice(itemID)
+    local name = (h and h.name) or ItemName(itemID)
+    local per = h and h.qty > 0 and math.floor(h.cost / h.qty) or 0
+    local text = L.AH_POST_ASK:format(qty, name, Money(per), Money(DepositFn(itemID)(qty)))
+    F:Confirm(text, price, function(unit)
+        local loc = BagLocation(itemID)
+        if not loc or not unit or unit <= 0 then return end
+        posting = { itemID = itemID, qty = qty, unit = unit }
+        Call("C_AuctionHouse.PostCommodity", loc, settings.ahDuration, qty, unit)
+    end)
+end
+
+local function Posted()
+    local p = posting
+    posting = nil
+    if not p then return end
+    local h = settings.ahHold[p.itemID]
+    if h then h.posted = (h.posted or 0) + p.qty end
+    print(PREFIX .. L.AH_POSTED:format(p.qty, (h and h.name) or ItemName(p.itemID), Money(p.unit)))
+    F:Render()
+end
+
+---------------------------------------------------------------------------
+-- Sale mails: real cut + ah_sale records.
+---------------------------------------------------------------------------
+local function ReadMail()
+    local n = Call("GetInboxNumItems") or 0
+    local now = time()
+    for i = 1, n do
+        local kind, itemName, _, bid, _, deposit, cut, _, _, count = Call("GetInboxInvoiceInfo", i)
+        if kind == "seller" and bid and bid > 0 then
+            local daysLeft = select(7, Call("GetInboxHeaderInfo", i)) or 30
+            local received = now - math.floor((30 - daysLeft) * 86400)
+            local key = table.concat({ itemName or "?", bid, cut or 0, count or 1, math.floor(received / 3600) }, "|")
+            local keyPrev = table.concat({ itemName or "?", bid, cut or 0, count or 1, math.floor(received / 3600) - 1 }, "|")
+            local keyNext = table.concat({ itemName or "?", bid, cut or 0, count or 1, math.floor(received / 3600) + 1 }, "|")
+            local seen = settings.ahMailSeen
+            if not (seen[key] or seen[keyPrev] or seen[keyNext]) then
+                seen[key] = now
+                if cut and cut > 0 then settings.ahCutLearned = math.floor(cut * 1000 / bid + 0.5) / 10 end
+                ns.Store:Add({
+                    type = "ah_sale", with = L.AH_NAME, created = received,
+                    char = Call("UnitName", "player"), realm = Call("GetRealmName"), faction = Call("UnitFactionGroup", "player"),
+                    gave = { { name = itemName, n = count or 1 } }, gaveMoney = 0,
+                    got = {}, gotMoney = bid - (cut or 0),
+                    note = L.AH_SALE_NOTE:format(Money(bid), Money(cut or 0), Money(deposit or 0)),
+                })
+                for id, h in pairs(settings.ahHold) do
+                    if h.name == itemName then
+                        h.sold = (h.sold or 0) + (count or 1)
+                        if h.sold >= h.qty then settings.ahHold[id] = nil end
+                    end
+                end
+            end
+        end
+    end
+    for k, t in pairs(settings.ahMailSeen) do
+        if now - t > 40 * 86400 then settings.ahMailSeen[k] = nil end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Confirm dialog (own frame: works the same on every client version).
+---------------------------------------------------------------------------
+local function ParseMoney(s)
+    s = (s or ""):lower()
+    local total, any = 0, false
+    for digits, u in s:gmatch("(%d+)%s*([gsc]?)") do
+        any = true
+        local n = tonumber(digits)
+        if u == "g" then total = total + n * 10000 elseif u == "s" then total = total + n * 100 else total = total + n end
+    end
+    return any and total or nil
+end
+F.ParseMoney = ParseMoney
+
+local function PlainMoney(c)
+    local g, s, cp = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+    local t = {}
+    if g > 0 then t[#t + 1] = g .. "g" end
+    if s > 0 then t[#t + 1] = s .. "s" end
+    if cp > 0 or #t == 0 then t[#t + 1] = cp .. "c" end
+    return table.concat(t, " ")
+end
+
+function F:Confirm(text, price, onOK, onCancel)
+    if not confirm then
+        confirm = CreateFrame("Frame", "MilkshaksonTraderConfirm", UIParent, "BackdropTemplate")
+        confirm:SetSize(340, 150)
+        confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+        confirm:SetFrameStrata("DIALOG")
+        confirm:EnableMouse(true)
+        if confirm.SetBackdrop then
+            confirm:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+                insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+            confirm:SetBackdropColor(0, 0, 0, 0.95)
+        end
+        confirm.text = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        confirm.text:SetPoint("TOPLEFT", 14, -14)
+        confirm.text:SetPoint("TOPRIGHT", -14, -14)
+        confirm.text:SetJustifyH("LEFT")
+        confirm.price = CreateFrame("EditBox", "MilkshaksonTraderConfirmPrice", confirm, "InputBoxTemplate")
+        confirm.price:SetSize(110, 20)
+        confirm.price:SetAutoFocus(false)
+        confirm.priceLabel = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        confirm.priceLabel:SetText(L.AH_PRICE_LABEL)
+        confirm.priceLabel:SetPoint("BOTTOMLEFT", 16, 48)
+        confirm.price:SetPoint("LEFT", confirm.priceLabel, "RIGHT", 10, 0)
+        confirm.ok = CreateFrame("Button", "MilkshaksonTraderConfirmOK", confirm, "UIPanelButtonTemplate")
+        confirm.ok:SetSize(110, 22)
+        confirm.ok:SetPoint("BOTTOMRIGHT", confirm, "BOTTOM", -6, 14)
+        confirm.ok:SetText(L.AH_CONFIRM)
+        confirm.cancel = CreateFrame("Button", "MilkshaksonTraderConfirmCancel", confirm, "UIPanelButtonTemplate")
+        confirm.cancel:SetSize(110, 22)
+        confirm.cancel:SetPoint("BOTTOMLEFT", confirm, "BOTTOM", 6, 14)
+        confirm.cancel:SetText(CANCEL or "Cancel")
+        confirm.ok:SetScript("OnClick", function()
+            local f = confirm.onOK
+            local unit = confirm.withPrice and ParseMoney(confirm.price:GetText()) or nil
+            confirm.onOK, confirm.onCancel = nil, nil
+            confirm:Hide()
+            if f then f(unit) end
+        end)
+        confirm.cancel:SetScript("OnClick", function()
+            local f = confirm.onCancel
+            confirm.onOK, confirm.onCancel = nil, nil
+            confirm:Hide()
+            if f then f() end
+        end)
+        confirm:SetScript("OnHide", function()
+            local f = confirm.onCancel
+            confirm.onOK, confirm.onCancel = nil, nil
+            if f then f() end
+        end)
+        tinsert(UISpecialFrames, "MilkshaksonTraderConfirm")
+    end
+    if confirm:IsShown() then confirm:Hide() end
+    confirm.text:SetText(text)
+    confirm.withPrice = price ~= nil
+    confirm.price:SetShown(price ~= nil)
+    confirm.priceLabel:SetShown(price ~= nil)
+    if price then confirm.price:SetText(PlainMoney(price)) end
+    confirm.onOK, confirm.onCancel = onOK, onCancel
+    confirm:Show()
+end
+
+---------------------------------------------------------------------------
+-- Panel beside the Auction House.
+---------------------------------------------------------------------------
+local function Entries()
+    wipe(entries)
+    for id, h in pairs(settings.ahHold) do
+        entries[#entries + 1] = { kind = "hold", itemID = id, h = h }
+    end
+    table.sort(entries, function(a, b) return (a.h.time or 0) > (b.h.time or 0) end)
+    for _, r in ipairs(results) do
+        if not settings.ahHold[r.itemID] then entries[#entries + 1] = { kind = "buy", itemID = r.itemID, r = r } end
+    end
+    return entries
+end
+F.Entries = Entries
+
+local function Status()
+    if scanning then
+        if scanning.phase == "wait" then return L.AH_SCAN_WAITING end
+        return L.AH_SCANNING:format(scanning.i or 0, scanning.n or 0)
+    end
+    if searching then return L.AH_SEARCHING:format(ItemName(searching)) end
+    local cut = settings.ahCutLearned and L.AH_CUT_REAL:format(settings.ahCutLearned) or L.AH_CUT_OPT:format(settings.ahCut)
+    return L.AH_STATUS:format(#results, cut)
+end
+
+function F:Render()
+    if not panel or not panel:IsShown() then return end
+    local list = Entries()
+    offset = math.max(0, math.min(offset, #list - ROWS))
+    panel.status:SetText(Status())
+    local left = F:ScanLeft()
+    panel.scan:SetText(left > 0 and L.AH_SCAN_IN:format(math.ceil(left / 60)) or L.AH_SCAN)
+    panel.scan:SetEnabled(left <= 0 and not scanning)
+    panel.empty:SetShown(#list == 0)
+    for i = 1, ROWS do
+        local row, e = rows[i], list[i + offset]
+        row.e = e
+        if not e then
+            row:Hide()
+        else
+            row:Show()
+            row.icon:SetTexture(Call("C_Item.GetItemIconByID", e.itemID) or 134400)
+            if e.kind == "hold" then
+                local h = e.h
+                local bag = BagCount(e.itemID)
+                local price = F:PostPrice(e.itemID)
+                local per = h.qty > 0 and math.floor(h.cost / h.qty) or 0
+                row.name:SetText(h.name or ItemName(e.itemID))
+                row.line:SetText(L.AH_HOLD_LINE:format(h.qty, Money(per), bag, Money(price)))
+                row.btn:SetText(L.AH_POST)
+                row.btn:SetEnabled(bag > 0)
+            else
+                local r = e.r
+                row.name:SetText(r.name)
+                row.line:SetText(L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
+                    Money(r.profit), math.floor(r.pct + 0.5)))
+                row.btn:SetText(L.AH_BUY)
+                row.btn:SetEnabled(not quote)
+            end
+        end
+    end
+end
+
+local function BuildPanel()
+    local parent = AuctionHouseFrame or UIParent
+    panel = CreateFrame("Frame", "MilkshaksonTraderAH", parent, "BackdropTemplate")
+    panel:SetSize(PW, PH)
+    panel:SetPoint("TOPLEFT", parent, "TOPRIGHT", 4, 0)
+    if panel.SetBackdrop then
+        panel:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        panel:SetBackdropColor(0, 0, 0, 0.88)
+    end
+    panel:EnableMouse(true)
+    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", 12, -10)
+    title:SetText(L.AH_TITLE)
+    panel.scan = CreateFrame("Button", "MilkshaksonTraderAHScan", panel, "UIPanelButtonTemplate")
+    panel.scan:SetSize(130, 22)
+    panel.scan:SetPoint("TOPLEFT", 10, -30)
+    panel.scan:SetScript("OnClick", function() F:Scan() end)
+    panel.watch = CreateFrame("Button", "MilkshaksonTraderAHWatch", panel, "UIPanelButtonTemplate")
+    panel.watch:SetSize(130, 22)
+    panel.watch:SetPoint("LEFT", panel.scan, "RIGHT", 6, 0)
+    panel.watch:SetText(L.AH_WATCH)
+    panel.watch:SetScript("OnClick", function() F:SearchWatch() end)
+    panel.status = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.status:SetPoint("TOPLEFT", 12, -58)
+    panel.status:SetPoint("RIGHT", -12, 0)
+    panel.status:SetJustifyH("LEFT")
+    panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    panel.empty:SetPoint("TOPLEFT", 12, -84)
+    panel.empty:SetPoint("RIGHT", -12, 0)
+    panel.empty:SetJustifyH("LEFT")
+    panel.empty:SetText(L.AH_EMPTY)
+    for i = 1, ROWS do
+        local row = CreateFrame("Frame", nil, panel)
+        row:SetSize(PW - 20, ROW_H)
+        row:SetPoint("TOPLEFT", 10, -76 - (i - 1) * ROW_H)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(30, 30)
+        row.icon:SetPoint("LEFT", 0, 0)
+        row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 0)
+        row.name:SetPoint("RIGHT", -76, 0)
+        row.name:SetJustifyH("LEFT")
+        row.line = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.line:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
+        row.line:SetPoint("RIGHT", -76, 0)
+        row.line:SetJustifyH("LEFT")
+        row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.btn:SetSize(70, 22)
+        row.btn:SetPoint("RIGHT", 0, 0)
+        row.btn:SetScript("OnClick", function()
+            local e = row.e
+            if not e then return end
+            if e.kind == "hold" then F:Post(e.itemID) else F:Buy(e.r) end
+        end)
+        rows[i] = row
+    end
+    panel:EnableMouseWheel(true)
+    panel:SetScript("OnMouseWheel", function(_, d) offset = offset - d; F:Render() end)
+    panel:SetScript("OnShow", function() F:Render() end)
+end
+
+function F:Panel() return panel end
+
+function F:Toggle(show)
+    if not panel then BuildPanel() end
+    if show == nil then show = not panel:IsShown() end
+    panel:SetShown(show)
+    F:Render()
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+function F:OnEvent(event, ...)
+    if not settings then return end
+    if event == "AUCTION_HOUSE_SHOW" then
+        if settings.ahPanel then F:Toggle(true) end
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        if panel then panel:Hide() end
+        if confirm and confirm:IsShown() then confirm:Hide() end
+        scanning, searching, quote, posting = nil, nil, nil, nil
+        wipe(searchQueue)
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+        if scanning and scanning.phase == "wait" then
+            scanning = { phase = "read", i = 0, n = Call("C_AuctionHouse.GetNumReplicateItems") or 0,
+                items = {}, me = Call("UnitName", "player") }
+            ScanStep()
+        end
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        local itemID = ...
+        if itemID then
+            ReadSearch(itemID)
+            if searching == itemID then C_Timer.After(0.5, NextSearch) end
+            F:Render()
+        end
+    elseif event == "COMMODITY_PRICE_UPDATED" then
+        if quote then AskBuy(...) end
+    elseif event == "COMMODITY_PRICE_UNAVAILABLE" then
+        if quote then print(PREFIX .. L.AH_UNAVAILABLE) end
+        quote = nil
+        F:Render()
+    elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+        Bought()
+    elseif event == "COMMODITY_PURCHASE_FAILED" then
+        if quote then print(PREFIX .. L.AH_BUY_FAILED) end
+        quote = nil
+        F:Render()
+    elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
+        Posted()
+    elseif event == "MAIL_INBOX_UPDATE" then
+        ReadMail()
+    elseif event == "BAG_UPDATE_DELAYED" then
+        F:Render()
+    end
+end

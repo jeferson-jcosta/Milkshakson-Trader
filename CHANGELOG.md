@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Auction House: buy & resell** (panel beside the Auction House, `/tr ah`). Full scan of the Auction House (the game allows one every ~15 min) or price search of your list (`/tr watch <itemID>`); for every stackable item it finds how many of the cheapest listings to buy and resells them 1c under the next price, after the AH cut and the deposit, within your gold and the minimum profit (silver and %). **Buy**: the game quotes the real price and you confirm (warns if the price went up). **Post**: price prefilled 1c under the cheapest listing, editable, deposit shown, you confirm. Purchases and sales are saved in the history (`ah_buy` / `ah_sale`); the real AH cut is learned from the "auction successful" mail. Options: panel, cut (until learned), minimum profit, duration.
 - `/tr probe ah [itemID]`: checks the Auction House API of the client and, with the Auction House open, runs one real search (Linen Cloth by default) and a deposit calculation; result saved in `MilkshaksonTraderDB.lastProbe`. First step towards buy/resell suggestions.
 - Options: "Buy me a coffee" moved to the top of the page, highlighted, with PayPal and PIX buttons that show the link ready to copy (addons can't open the browser). Shared UI library v8.
 

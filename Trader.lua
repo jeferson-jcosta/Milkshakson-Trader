@@ -396,6 +396,7 @@ ev:SetScript("OnEvent", function(self, event, ...)
         self:UnregisterEvent("ADDON_LOADED")
         Store:Init()
         settings = Store:Settings()
+        ns.Flip:Init(settings)
         ns:ApplyLocale(settings.locale)
         Build()
         Popups()
@@ -403,11 +404,13 @@ ev:SetScript("OnEvent", function(self, event, ...)
         Store:OnChange(function() Refresh() end)
         for _, e in ipairs(ns.Capture.EVENTS) do pcall(self.RegisterEvent, self, e) end
         for _, e in ipairs(ns.Auction.EVENTS) do pcall(self.RegisterEvent, self, e) end
+        for _, e in ipairs(ns.Flip.EVENTS) do pcall(self.RegisterEvent, self, e) end
         ns:BuildOptions(settings)
         if settings.shown then frame:Show() end
     else
         ns.Capture:OnEvent(event, ...)
         ns.Auction:OnEvent(event, ...)
+        ns.Flip:OnEvent(event, ...)
     end
 end)
 
@@ -432,6 +435,19 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
     elseif msg == "status" then
         local db = Store:DB()
         print(PREFIX .. L.STATUS:format(#Store:List(), db.install, db.seq, db.sync.enabled and L.ON or L.OFF))
+    elseif msg == "ah" or msg == "flip" then
+        ns.Flip:Toggle()
+    elseif msg:match("^watch") then
+        local id = tonumber(msg:match("item:(%d+)") or msg:match("(%d+)"))
+        local w = settings.ahWatch
+        if id then
+            local found
+            for i = #w, 1, -1 do if w[i] == id then table.remove(w, i); found = true end end
+            if not found then w[#w + 1] = id end
+            print(PREFIX .. (found and L.AH_WATCH_DEL or L.AH_WATCH_ADD):format(id))
+        else
+            print(PREFIX .. L.AH_WATCH_LIST:format(#w > 0 and table.concat(w, ", ") or "-"))
+        end
     elseif msg:match("^probe ah") then
         ns.Auction:Probe(msg:sub(9), function(p, live)
             local st = p.static

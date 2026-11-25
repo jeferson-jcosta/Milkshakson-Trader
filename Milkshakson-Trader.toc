@@ -22,4 +22,5 @@ Store.lua
 Capture.lua
 Auction.lua
 Trader.lua
+Flip.lua
 Options.lua

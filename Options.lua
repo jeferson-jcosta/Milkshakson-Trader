@@ -20,6 +20,19 @@ function ns:BuildOptions(db)
         { L.CFG_CLEAR, function() ns:AskClear() end },
     })
 
+    UI:Section(p, L.CFG_AH)
+    UI:Note(p, L.CFG_AH_NOTE)
+    p.y = p.y - 6
+    UI:Check(p, L.CFG_AH_PANEL, nil, function() return db.ahPanel end, function(v) db.ahPanel = v end)
+    UI:Slider(p, L.CFG_AH_CUT, 0, 20, 1, "%d%%", function() return db.ahCut end,
+        function(v) db.ahCut = v; R() end, L.CFG_AH_CUT_TIP)
+    UI:Slider(p, L.CFG_AH_PCT, 0, 100, 5, "%d%%", function() return db.ahMinPct end,
+        function(v) db.ahMinPct = v end)
+    UI:Slider(p, L.CFG_AH_PROFIT, 0, 100, 1, "%ds", function() return math.floor((db.ahMinProfit or 0) / 100) end,
+        function(v) db.ahMinProfit = v * 100 end)
+    UI:Slider(p, L.CFG_AH_DURATION, 1, 3, 1, "%d", function() return db.ahDuration end,
+        function(v) db.ahDuration = v end, L.CFG_AH_DURATION_TIP)
+
     UI:Section(p, L.CFG_DATA)
     UI:Note(p, L.CFG_DATA_NOTE)
     p.y = p.y - 12
