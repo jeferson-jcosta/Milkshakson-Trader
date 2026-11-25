@@ -12,7 +12,7 @@
 - Item names that the game had not loaded yet showed blank: now they load and appear.
 - Bought items: no Post button when nothing is in your bags; the row says "pick them up at the mailbox" or "posted, waiting for buyers".
 - "Whole AH" tab: every row has "+ List" / "In list", whatever found it (quick scan, full scan, list search) and also for items you bought. "My list" tab shows only items of your search list.
-- **Quick scan** (no 15 min wait): an empty Auction House search lists every item with its lowest price; items 20% or more under their usual price (remembered from full scans and searches) and your search list are then checked one by one. The full scan stays for every price of every item.
+- **Find bargains** (no 15 min wait): an empty Auction House search lists every item with its lowest price; items 20% or more under their usual price (remembered from full scans and searches) and your search list are then checked one by one. The full scan stays for every price of every item.
 - Scan suggestions: "+ List" button adds the item to your search list; items already in it show "In list".
 - Suggestions ignore fake resale prices: the price to undercut must have real supply near it (within +50%, at least a quarter of what you would buy). A single overpriced listing above a cheap wall no longer gives "12963%" suggestions.
 - Posting never suggests a price below your break-even (what you paid + deposit, after the cut); when the market is below it, the row and the confirmation warn you.
