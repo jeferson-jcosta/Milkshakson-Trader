@@ -18,8 +18,8 @@ local CHUNK = 500
 local TOP = 50
 local ROWS = 8
 local ROW_H = 42
-local PW, PH = 330, 456
-local TOP_Y = -102          -- first row
+local PW, PH = 330, 484
+local TOP_Y = -130          -- first row
 
 F.DEFAULTS = {
     ahPanel = true,       -- panel beside the Auction House
@@ -36,9 +36,11 @@ F.EVENTS = {
     "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
     "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_AUCTION_CREATED",
     "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED",
+    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_KEY_ITEM_INFO_RECEIVED",
 }
 
 local settings
+local panelTab = "scan"          -- "scan" (whole AH) or "list" (my search list)
 local ladders, names = {}, {}
 local results = {}
 local scanning, quote, posting
@@ -207,6 +209,7 @@ local function NextSearch()
 end
 
 function F:SearchWatch()
+    panelTab = "list"
     wipe(searchQueue)
     for _, id in ipairs(settings.ahWatch) do searchQueue[#searchQueue + 1] = id end
     for id in pairs(settings.ahHold) do searchQueue[#searchQueue + 1] = id end
@@ -527,6 +530,8 @@ end
 ---------------------------------------------------------------------------
 local W_ROWS, W_ROW_H = 10, 22
 local watchOffset, watchIds, rowEntry = 0, {}, {}
+local browse = { text = nil, ids = {} }   -- AH name search for the search list
+local suggest = {}               -- autocomplete entries shown under the box
 
 function F:Watch() return settings.ahWatch end
 
@@ -561,14 +566,141 @@ local function ItemFromText(t)
 end
 F.ItemFromText = ItemFromText
 
+---------------------------------------------------------------------------
+-- Name search: items the addon already knows (scans, searches, bags, history)
+-- answer at once; with the Auction House open, a browse search by name adds
+-- what is listed there. Shown as an autocomplete list under the box.
+---------------------------------------------------------------------------
+local function LearnBags()
+    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    for bag = 0, last do
+        local n = Call("C_Container.GetContainerNumSlots", bag) or 0
+        for slot = 1, n do
+            local info = Call("C_Container.GetContainerItemInfo", bag, slot)
+            if type(info) == "table" and info.itemID and not names[info.itemID] then
+                local nm = info.itemName or (info.hyperlink and info.hyperlink:match("%[(.-)%]"))
+                    or Call("C_Item.GetItemNameByID", info.itemID)
+                if nm then names[info.itemID] = nm end
+            end
+        end
+    end
+end
+
+function F:Candidates(text, max)
+    max = max or 8
+    local q = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    if #q < 2 then return {} end
+    LearnBags()
+    for _, id in ipairs(settings.ahWatch) do names[id] = names[id] or Call("C_Item.GetItemNameByID", id) end
+    local pre, mid, seen = {}, {}, {}
+    local function Try(id, nm)
+        if not (id and nm) or seen[id] then return end
+        local l = nm:lower()
+        local at = l:find(q, 1, true)
+        if at then
+            seen[id] = true
+            local t = (at == 1) and pre or mid
+            t[#t + 1] = { id = id, name = nm }
+        end
+    end
+    for id in pairs(browse.ids) do Try(id, names[id]) end
+    for id, nm in pairs(names) do Try(id, nm) end
+    local byName = function(x, y) return x.name < y.name end
+    table.sort(pre, byName); table.sort(mid, byName)
+    local out = {}
+    for _, t in ipairs({ pre, mid }) do
+        for _, c in ipairs(t) do
+            if #out < max then out[#out + 1] = c end
+        end
+    end
+    return out
+end
+
+local function RenderSuggest()
+    local f = watchFrame
+    if not f then return end
+    local text = f.input:GetText() or ""
+    local list = (ItemFromText(text) or text == "") and {} or F:Candidates(text, #f.sug)
+    wipe(suggest)
+    for i, c in ipairs(list) do suggest[i] = c end
+    for i, b in ipairs(f.sug) do
+        local c = suggest[i]
+        if c then
+            b.icon:SetTexture(Call("C_Item.GetItemIconByID", c.id) or 134400)
+            b.text:SetText(c.name)
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    local searching = browse.pending and browse.text == text
+    f.sugInfo:SetText(searching and L.AH_WATCH_SEARCHING or (#suggest == 0 and text ~= "" and not ItemFromText(text)
+        and (AuctionHouseFrame and AuctionHouseFrame:IsShown() and L.AH_WATCH_NONE or L.AH_WATCH_NONE_AH) or ""))
+    f.sugBox:SetShown(#suggest > 0)
+end
+F.RenderSuggest = RenderSuggest
+
+-- Browse the Auction House by name (only while it is open).
+function F:BrowseName(text)
+    if not (Fn("C_AuctionHouse.SendBrowseQuery") and AuctionHouseFrame and AuctionHouseFrame:IsShown()) then return false end
+    if not text or #text < 3 then return false end
+    browse.text, browse.pending = text, true
+    local sorts = {}
+    if Enum and Enum.AuctionHouseSortOrder then sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false } } end
+    Call("C_AuctionHouse.SendBrowseQuery", { searchString = text, sorts = sorts, filters = {}, itemClassFilters = {} })
+    return true
+end
+
+local function ReadBrowse()
+    local res = Call("C_AuctionHouse.GetBrowseResults")
+    if type(res) ~= "table" then return end
+    browse.pending = false
+    for _, r in ipairs(res) do
+        local key = r.itemKey
+        local id = key and key.itemID
+        if id then
+            browse.ids[id] = true
+            if not names[id] then
+                local info = Call("C_AuctionHouse.GetItemKeyInfo", key)
+                names[id] = (type(info) == "table" and info.itemName) or Call("C_Item.GetItemNameByID", id) or names[id]
+            end
+        end
+    end
+    RenderSuggest()
+end
+
+local browseTimer
+local function OnTyping()
+    RenderSuggest()
+    local text = watchFrame.input:GetText() or ""
+    if ItemFromText(text) or #text < 3 then return end
+    local my = {}
+    browseTimer = my
+    C_Timer.After(0.6, function()
+        if browseTimer == my and (watchFrame.input:GetText() or "") == text then
+            F:BrowseName(text)
+            RenderSuggest()
+        end
+    end)
+end
+
 local function AddFromBox()
     local box = watchFrame.input
     local text = box:GetText() or ""
     local id = ItemFromText(text)
+    if not id and suggest[1] then id = suggest[1].id end
     if not id and text ~= "" and Fn("C_Item.GetItemInfoInstant") then
-        id = Call("C_Item.GetItemInfoInstant", text)   -- an item name
+        id = Call("C_Item.GetItemInfoInstant", text)   -- exact name of a cached item
     end
-    if id then F:WatchAdd(id); box:SetText("") else print(PREFIX .. L.AH_WATCH_BAD) end
+    if id then
+        F:WatchAdd(id)
+        box:SetText("")
+        RenderSuggest()
+    elseif F:BrowseName(text) then
+        RenderSuggest()
+    else
+        print(PREFIX .. L.AH_WATCH_BAD)
+    end
 end
 
 local function AddFromCursor()
@@ -601,7 +733,7 @@ end
 local function BuildWatch()
     watchFrame = CreateFrame("Frame", "MilkshaksonTraderWatch", UIParent, "BackdropTemplate")
     local f = watchFrame
-    f:SetSize(260, 120 + W_ROWS * W_ROW_H)
+    f:SetSize(260, 132 + W_ROWS * W_ROW_H)
     f:SetFrameStrata("HIGH")
     f:SetClampedToScreen(true)
     if f.SetBackdrop then
@@ -633,7 +765,8 @@ local function BuildWatch()
     f.input:SetPoint("TOPLEFT", 18, -64)
     f.input:SetAutoFocus(false)
     f.input:SetScript("OnEnterPressed", AddFromBox)
-    f.input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    f.input:SetScript("OnTextChanged", function(_, user) if user then OnTyping() end end)
+    f.input:SetScript("OnEscapePressed", function(self) self:SetText(""); RenderSuggest(); self:ClearFocus() end)
     f.input:SetScript("OnReceiveDrag", AddFromCursor)
     f.input:SetScript("OnMouseDown", function() AddFromCursor() end)
     local add = CreateFrame("Button", "MilkshaksonTraderWatchAdd", f, "UIPanelButtonTemplate")
@@ -641,14 +774,48 @@ local function BuildWatch()
     add:SetPoint("LEFT", f.input, "RIGHT", 6, 0)
     add:SetText(L.AH_WATCH_ADD_BTN)
     add:SetScript("OnClick", AddFromBox)
+    f.sugInfo = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.sugInfo:SetPoint("TOPLEFT", f.input, "BOTTOMLEFT", -4, -2)
+    f.sugBox = CreateFrame("Frame", "MilkshaksonTraderWatchSuggest", f, "BackdropTemplate")
+    f.sugBox:SetPoint("TOPLEFT", f.input, "BOTTOMLEFT", -6, -2)
+    f.sugBox:SetSize(236, 8 * 20 + 8)
+    f.sugBox:SetFrameLevel(f:GetFrameLevel() + 20)
+    if f.sugBox.SetBackdrop then
+        f.sugBox:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+        f.sugBox:SetBackdropColor(0.05, 0.05, 0.05, 1)
+    end
+    f.sugBox:Hide()
+    f.sug = {}
+    for i = 1, 8 do
+        local b = CreateFrame("Button", nil, f.sugBox)
+        b:SetSize(228, 20)
+        b:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 20)
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetSize(16, 16)
+        b.icon:SetPoint("LEFT", 2, 0)
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+        b.text:SetPoint("RIGHT", -2, 0)
+        b.text:SetJustifyH("LEFT")
+        local hl = b:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints()
+        hl:SetColorTexture(1, 1, 1, 0.12)
+        b:SetScript("OnClick", function()
+            local c = suggest[i]
+            if c then F:WatchAdd(c.id); f.input:SetText(""); RenderSuggest() end
+        end)
+        f.sug[i] = b
+    end
     f.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    f.empty:SetPoint("TOPLEFT", 14, -96)
+    f.empty:SetPoint("TOPLEFT", 14, -108)
     f.empty:SetText(L.AH_WATCH_EMPTY)
     f.rows = {}
     for i = 1, W_ROWS do
         local row = CreateFrame("Frame", nil, f)
         row:SetSize(236, W_ROW_H)
-        row:SetPoint("TOPLEFT", 12, -92 - (i - 1) * W_ROW_H)
+        row:SetPoint("TOPLEFT", 12, -104 - (i - 1) * W_ROW_H)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(18, 18)
         row.icon:SetPoint("LEFT", 0, 0)
@@ -693,6 +860,15 @@ local function Entries()
         entries[#entries + 1] = { kind = "hold", itemID = id, h = h }
     end
     table.sort(entries, function(a, b) return (a.h.time or 0) > (b.h.time or 0) end)
+    if panelTab == "list" then
+        for _, id in ipairs(settings.ahWatch) do
+            if not settings.ahHold[id] then
+                local r = Evaluate(id)
+                entries[#entries + 1] = { kind = r and "buy" or "watch", itemID = id, r = r }
+            end
+        end
+        return entries
+    end
     for _, r in ipairs(results) do
         if not settings.ahHold[r.itemID] then entries[#entries + 1] = { kind = "buy", itemID = r.itemID, r = r } end
     end
@@ -710,15 +886,26 @@ local function Status()
     return L.AH_STATUS:format(#results, cut)
 end
 
+function F:SetTab(t)
+    panelTab = t
+    offset = 0
+    F:Render()
+end
+function F:Tab() return panelTab end
+
 function F:Render()
     if not panel or not panel:IsShown() then return end
     local list = Entries()
+    for k, b in pairs(panel.tabs) do
+        if k == panelTab then b:LockHighlight() else b:UnlockHighlight() end
+    end
     offset = math.max(0, math.min(offset, #list - ROWS))
     panel.status:SetText(Status())
     local left = F:ScanLeft()
     panel.scan:SetText(left > 0 and L.AH_SCAN_IN:format(math.ceil(left / 60)) or L.AH_SCAN)
     panel.scan:SetEnabled(left <= 0 and not scanning)
     panel.empty:SetShown(#list == 0)
+    panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or L.AH_EMPTY)
     panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
     if not panel.budget:HasFocus() then
         panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
@@ -731,7 +918,17 @@ function F:Render()
         else
             row:Show()
             row.icon:SetTexture(Call("C_Item.GetItemIconByID", e.itemID) or 134400)
-            if e.kind == "hold" then
+            row.btn:Show()
+            if e.kind == "watch" then
+                local ladder = ladders[e.itemID]
+                row.name:SetText(ItemName(e.itemID))
+                if ladder and ladder[1] then
+                    row.line:SetText(L.AH_WATCH_LINE:format(Money(ladder[1].price), ladder[1].qty, #ladder))
+                else
+                    row.line:SetText(L.AH_WATCH_NODATA)
+                end
+                row.btn:Hide()
+            elseif e.kind == "hold" then
                 local h = e.h
                 local bag = BagCount(e.itemID)
                 local price = F:PostPrice(e.itemID)
@@ -818,8 +1015,19 @@ local function BuildPanel()
         GameTooltip:Show()
     end)
     panel.budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    panel.tabs = {}
+    local function Tab(key, label, x)
+        local b = CreateFrame("Button", "MilkshaksonTraderAHTab" .. key, panel, "UIPanelButtonTemplate")
+        b:SetSize(150, 22)
+        b:SetPoint("TOPLEFT", x, -102)
+        b:SetText(label)
+        b:SetScript("OnClick", function() F:SetTab(key) end)
+        panel.tabs[key] = b
+    end
+    Tab("scan", L.AH_TAB_SCAN, 10)
+    Tab("list", L.AH_TAB_LIST, 166)
     panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    panel.empty:SetPoint("TOPLEFT", 12, -110)
+    panel.empty:SetPoint("TOPLEFT", 12, -138)
     panel.empty:SetPoint("RIGHT", -12, 0)
     panel.empty:SetJustifyH("LEFT")
     panel.empty:SetText(L.AH_EMPTY)
@@ -909,6 +1117,9 @@ function F:OnEvent(event, ...)
         ReadMail()
     elseif event == "BAG_UPDATE_DELAYED" then
         F:Render()
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
+        or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+        if browse.text and watchFrame and watchFrame:IsShown() then ReadBrowse() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if watchFrame and watchFrame:IsShown() then F:RenderWatch() end
     elseif event == "PLAYER_MONEY" then

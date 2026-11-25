@@ -1,6 +1,8 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- AH panel tabs: "Whole AH (scan)" and "My list". "Search my list" opens the list tab: every item of your list with its suggestion, or its cheapest price when there is no profitable flip.
+- Search list: type part of a name and pick from the suggestions (items from your scans, searches, bags and list; with the Auction House open it also searches the AH by name). Enter adds the first suggestion.
 - Everything the slash commands do is also in the interface: AH panel "My list" button opens the search list (add by dragging an item onto it, or by ID or name; x removes); options page buttons for the AH panel, the search list, AH/trade API checks, status and window reset. Changing the AH options recalculates the suggestions.
 - AH panel: your gold and a "Spend now" box (e.g. `50s`, `1g 20s`; empty = all your gold); suggestions are recalculated to fit it and when your gold changes.
 - **Auction House: buy & resell** (panel beside the Auction House, `/tr ah`). Full scan of the Auction House (the game allows one every ~15 min) or price search of your list (`/tr watch <itemID>`); for every stackable item it finds how many of the cheapest listings to buy and resells them 1c under the next price, after the AH cut and the deposit, within your gold and the minimum profit (silver and %). **Buy**: the game quotes the real price and you confirm (warns if the price went up). **Post**: price prefilled 1c under the cheapest listing, editable, deposit shown, you confirm. Purchases and sales are saved in the history (`ah_buy` / `ah_sale`); the real AH cut is learned from the "auction successful" mail. Options: panel, cut (until learned), minimum profit, duration.
