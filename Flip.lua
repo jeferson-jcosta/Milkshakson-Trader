@@ -40,7 +40,7 @@ F.EVENTS = {
     "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "AUCTION_HOUSE_AUCTION_CREATED",
     "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_KEY_ITEM_INFO_RECEIVED",
-    "ITEM_SEARCH_RESULTS_UPDATED",
+    "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR", "UI_ERROR_MESSAGE",
 }
 
 local settings
@@ -446,7 +446,7 @@ local function BagCount(itemID)
 end
 
 local function BagLocation(itemID)
-    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    local last = math.max(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4, 5)   -- 5 = reagent bag
     for bag = 0, last do
         local n = Call("C_Container.GetContainerNumSlots", bag) or 0
         for slot = 1, n do
@@ -534,15 +534,60 @@ function F:Post(itemID)
     if bag <= 0 then print(PREFIX .. L.AH_IN_MAIL); return end
     local qty = h and math.min(bag, math.max(1, h.qty - (h.posted or 0))) or bag
     local price, under = F:PostPrice(itemID)
-    local name = (h and h.name) or ItemName(itemID)
+    local name = ItemName(itemID)
+    if name:find("^item:") and h and h.name and h.name ~= "" then name = h.name end
     local per = h and h.qty > 0 and math.floor(h.cost / h.qty) or 0
     local text = L.AH_POST_ASK:format(qty, name, Money(per), Money(DepositFn(itemID)(qty)))
     if under then text = text .. "\n" .. L.AH_UNDER_ASK end
     F:Confirm(text, price, function(unit)
-        local loc = BagLocation(itemID)
-        if not loc or not unit or unit <= 0 then return end
-        posting = { itemID = itemID, qty = qty, unit = unit }
-        Call("C_AuctionHouse.PostCommodity", loc, settings.ahDuration, qty, unit)
+        F:DoPost(itemID, qty, unit)
+    end)
+end
+
+-- Posts with the game API; every failure is reported in the chat and kept in
+-- MilkshaksonTraderDB.settings.ahLastPost for debugging.
+function F:DoPost(itemID, qty, unit, confirm)
+    local d = { time = time(), itemID = itemID, qty = qty, unit = unit, events = {} }
+    settings.ahLastPost = d
+    if not unit or unit <= 0 then d.fail = "price"; print(PREFIX .. L.AH_POST_BADPRICE); return end
+    local loc = BagLocation(itemID)
+    d.loc = loc ~= nil
+    if not loc then d.fail = "bags"; print(PREFIX .. L.AH_POST_NOITEM); return end
+    if Call("C_AuctionHouse.SupportsCopperValues") == false and unit % 100 ~= 0 then
+        unit = math.ceil(unit / 100) * 100      -- this AH only takes whole silver
+        d.unit, d.rounded = unit, true
+    end
+    local valid = Call("C_AuctionHouse.IsSellItemValid", loc, false)
+    d.valid = valid
+    if valid == false then d.fail = "invalid"; print(PREFIX .. L.AH_POST_INVALID); return end
+    local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
+    d.status = status
+    local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
+    posting = { itemID = itemID, qty = qty, unit = unit, isItem = isItem }
+    local fn = isItem and (confirm and "C_AuctionHouse.ConfirmPostItem" or "C_AuctionHouse.PostItem")
+        or (confirm and "C_AuctionHouse.ConfirmPostCommodity" or "C_AuctionHouse.PostCommodity")
+    local f = Fn(fn)
+    if not f then d.fail = "missing " .. fn; print(PREFIX .. L.AH_POST_FAILED:format(fn)); posting = nil; return end
+    local ok, ret
+    if isItem then
+        ok, ret = pcall(f, loc, settings.ahDuration, qty, nil, unit)
+    else
+        ok, ret = pcall(f, loc, settings.ahDuration, qty, unit)
+    end
+    d.call, d.ok, d.ret = fn, ok, ok and tostring(ret) or nil
+    if not ok then
+        d.fail = tostring(ret)
+        posting = nil
+        print(PREFIX .. L.AH_POST_FAILED:format(tostring(ret)))
+        return
+    end
+    local mine = posting
+    C_Timer.After(6, function()
+        if posting == mine then
+            posting = nil
+            d.fail = d.fail or "no reply"
+            print(PREFIX .. L.AH_POST_NOREPLY)
+        end
     end)
 end
 
@@ -1358,6 +1403,25 @@ function F:OnEvent(event, ...)
         F:Render()
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
         Posted()
+    elseif event == "AUCTION_HOUSE_POST_WARNING" then
+        -- the game wants a second confirmation (price far from the market)
+        local p = posting
+        if p then
+            local d = settings.ahLastPost
+            if d then d.events[#d.events + 1] = event end
+            posting = nil
+            F:Confirm(L.AH_POST_WARN, nil, function() F:DoPost(p.itemID, p.qty, p.unit, true) end)
+        end
+    elseif event == "AUCTION_HOUSE_POST_ERROR" or event == "UI_ERROR_MESSAGE" then
+        if posting then
+            local _, msg = ...
+            local d = settings.ahLastPost
+            if d then d.events[#d.events + 1] = event .. " " .. tostring(msg or ...) end
+            if event == "AUCTION_HOUSE_POST_ERROR" or msg then
+                print(PREFIX .. L.AH_POST_FAILED:format(tostring(msg or event)))
+                posting = nil
+            end
+        end
     elseif event == "MAIL_INBOX_UPDATE" then
         ReadMail()
     elseif event == "BAG_UPDATE_DELAYED" then

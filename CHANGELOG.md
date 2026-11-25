@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Post: works for non-commodity items too (PostItem), rounds to whole silver if the AH requires it, handles the game's second confirmation, looks in the reagent bag, and reports every failure in the chat (details in `ahLastPost`). The confirmation shows the item name.
 - AH panel: hovering a row shows the item tooltip plus usual price, what is on sale now (cheapest first) and the cost / net / deposit / profit of the suggestion.
 - Item names that the game had not loaded yet showed blank: now they load and appear.
 - Bought items: no Post button when nothing is in your bags; the row says "pick them up at the mailbox" or "posted, waiting for buyers".
