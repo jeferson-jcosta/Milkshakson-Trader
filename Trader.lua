@@ -7,12 +7,12 @@ local Store = ns.Store
 
 local PREFIX = "|cff33ff99[Trader]|r "
 
--- Messages: the chat, plus a "Trader" conversation in Milkshakson-Phone when it
+-- Messages: the chat, plus the "Milkshakson addons" conversation in Milkshakson-Phone when it
 -- is installed (optional; the phone hides the game's chat window).
 local function Say(msg)
     print(PREFIX .. msg)
     if type(MilkshaksonPhone_AddonMessage) == "function" then
-        pcall(MilkshaksonPhone_AddonMessage, "Trader", msg, "Interface\\Icons\\INV_Misc_Coin_01")
+        pcall(MilkshaksonPhone_AddonMessage, "Trader", msg)
     end
 end
 ns.Say = Say

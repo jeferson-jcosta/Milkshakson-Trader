@@ -559,7 +559,7 @@ end
 
 -- Posts with the game API; every failure is reported in the chat and kept in
 -- MilkshaksonTraderDB.settings.ahLastPost for debugging.
-function F:DoPost(itemID, qty, unit, confirm)
+function F:DoPost(itemID, qty, unit, confirm, retried)
     local d = { time = time(), itemID = itemID, qty = qty, unit = unit, events = {} }
     settings.ahLastPost = d
     if not unit or unit <= 0 then d.fail = "price"; Say(L.AH_POST_BADPRICE); return end
@@ -576,6 +576,17 @@ function F:DoPost(itemID, qty, unit, confirm)
     local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
     d.status = status
     local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
+    -- the AH answers one request at a time: wait until it is ready (once)
+    if Call("C_AuctionHouse.IsThrottledMessageSystemReady") == false and not confirm and not retried then
+        d.waited = true
+        F.retryPost = { itemID = itemID, qty = qty, unit = unit }
+        Say(L.AH_POST_WAIT)
+        C_Timer.After(3, function()
+            local r = F.retryPost
+            if r then F.retryPost = nil; F:DoPost(r.itemID, r.qty, r.unit, false, true) end
+        end)
+        return
+    end
     posting = { itemID = itemID, qty = qty, unit = unit, isItem = isItem }
     local fn = isItem and (confirm and "C_AuctionHouse.ConfirmPostItem" or "C_AuctionHouse.PostItem")
         or (confirm and "C_AuctionHouse.ConfirmPostCommodity" or "C_AuctionHouse.PostCommodity")
@@ -592,6 +603,13 @@ function F:DoPost(itemID, qty, unit, confirm)
         d.fail = tostring(ret)
         posting = nil
         Say(L.AH_POST_FAILED:format(tostring(ret)))
+        return
+    end
+    if ret == false then
+        -- the game refused it right away (Blizzard's own Sell tab does the same check)
+        d.fail = "refused"
+        posting = nil
+        Say(L.AH_POST_REFUSED:format(qty, Money(unit), settings.ahDuration))
         return
     end
     local mine = posting
@@ -1428,6 +1446,8 @@ function F:OnEvent(event, ...)
             local d = settings.ahLastPost
             if d then d.events[#d.events + 1] = event end
             posting = nil
+            -- Blizzard's AH shows its own warning too, but its button only confirms its own Sell tab
+            if StaticPopup_Hide then pcall(StaticPopup_Hide, "AUCTION_HOUSE_POST_WARNING") end
             F:Confirm(L.AH_POST_WARN, nil, function() F:DoPost(p.itemID, p.qty, p.unit, true) end)
         end
     elseif event == "AUCTION_HOUSE_POST_ERROR" or event == "UI_ERROR_MESSAGE" then
