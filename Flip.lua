@@ -17,8 +17,9 @@ local SCAN_COOLDOWN = 15 * 60
 local CHUNK = 500
 local TOP = 50
 local ROWS = 8
+local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
-local PW, PH = 330, 548
+local PW, PH = 380, 548
 local TOP_Y = -156          -- first row
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
 local QUICK_MAX = 40        -- quick scan: items searched one by one
@@ -289,6 +290,23 @@ NextSearch = function()
     F:Render()
 end
 
+-- Prices of the steadiest traded items (Auctionator history): bargains among them.
+function F:SearchMarket()
+    local rank = ns.Market and ns.Market:Rank(true)
+    if not rank then Say(L.AH_MKT_NEED); return end
+    panelTab = "market"
+    wipe(searchQueue)
+    local n = 0
+    for _, m in ipairs(rank) do
+        if not settings.ahIgnore[m.id] and n < MARKET_SEARCH then
+            searchQueue[#searchQueue + 1] = m.id
+            n = n + 1
+        end
+    end
+    Say(L.AH_MKT_SEARCHING:format(n))
+    NextSearch()
+end
+
 function F:SearchWatch()
     panelTab = "list"
     wipe(searchQueue)
@@ -394,6 +412,10 @@ local function QuickPick()
     local cands, known = {}, 0
     for id, b in pairs(quick.seen) do
         local m = settings.ahPrice[id]
+        if not (m and m.p) and ns.Market then
+            local mean = ns.Market:Mean(id)
+            if mean then m = { p = mean } end
+        end
         if m and m.p and m.p > 0 and not settings.ahIgnore[id] then
             known = known + 1
             if (b.qty or 0) >= 2 and b.min and b.min <= m.p * (1 - QUICK_DROP) then
@@ -1211,6 +1233,24 @@ local function Entries()
         entries[#entries + 1] = { kind = "hold", itemID = id, h = h }
     end
     table.sort(entries, function(a, b) return (a.h.time or 0) > (b.h.time or 0) end)
+    if panelTab == "market" then
+        wipe(entries)
+        local rank = ns.Market and ns.Market:Rank() or {}
+        local list = {}
+        for _, m in ipairs(rank) do
+            if not settings.ahIgnore[m.id] then list[#list + 1] = m end
+        end
+        -- bargains first (deepest under the mean), then the steadiest
+        table.sort(list, function(a, b)
+            if a.bargain ~= b.bargain then return a.bargain end
+            if a.bargain then return a.drop > b.drop end
+            return a.score > b.score
+        end)
+        for _, m in ipairs(list) do
+            entries[#entries + 1] = { kind = "market", itemID = m.id, m = m, r = Evaluate(m.id) }
+        end
+        return entries
+    end
     if panelTab == "ignored" then
         wipe(entries)
         for _, x in ipairs(F:Ignored()) do entries[#entries + 1] = { kind = "ignored", itemID = x.id, v = x.v } end
@@ -1276,7 +1316,7 @@ XAction = function(e)
     if e.kind == "ignored" then return nil end
     if e.kind == "hold" then return "hold" end
     if panelTab == "list" then return "unwatch" end
-    if e.kind == "buy" then return "ignore" end
+    if e.kind == "buy" or e.kind == "market" then return "ignore" end
     return nil
 end
 
@@ -1340,7 +1380,16 @@ function F:Render()
     panel.scan:SetEnabled(left <= 0 and not scanning and not quick)
     panel.quick:SetEnabled(not quick and not scanning)
     panel.empty:SetShown(#list == 0)
-    panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or panelTab == "ignored" and L.AH_IGNORE_EMPTY or L.AH_EMPTY)
+    local mktReady = ns.Market and ns.Market:Ready()
+    panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or panelTab == "ignored" and L.AH_IGNORE_EMPTY
+        or panelTab == "market" and (mktReady and L.AH_MKT_EMPTY or L.AH_MKT_NEED) or L.AH_EMPTY)
+    if panelTab == "market" then
+        panel.watch:SetText(L.AH_MKT_SEARCH)
+        panel.watch:SetEnabled(mktReady and not searching and not quick and true or false)
+    else
+        panel.watch:SetText(L.AH_WATCH)
+        panel.watch:SetEnabled(true)
+    end
     local nIgn = 0
     for _ in pairs(settings.ahIgnore) do nIgn = nIgn + 1 end
     panel.tabs.ignored:SetText(nIgn > 0 and L.AH_TAB_IGNORED_N:format(nIgn) or L.AH_TAB_IGNORED)
@@ -1360,7 +1409,7 @@ function F:Render()
             row.iconBorder:SetColorTexture(qc[1], qc[2], qc[3], 0.9)
             row.name:SetTextColor(qc[1], qc[2], qc[3])
             row.btn:Show()
-            local showAdd = panelTab == "scan"   -- every row of the AH list, however it was found
+            local showAdd = panelTab == "scan" or panelTab == "market"   -- every row of the AH lists, however it was found
             local watched = showAdd and F:IsWatched(e.itemID)
             row.add:SetShown(showAdd and not watched)
             row.inList:SetShown(showAdd and watched)
@@ -1368,7 +1417,22 @@ function F:Render()
             -- ignore menu (bought), take out of the search list (My list tab)
             row.xAction = XAction(e)
             row.ign:SetShown(row.xAction ~= nil)
-            if e.kind == "ignored" then
+            if e.kind == "market" then
+                local m, r = e.m, e.r
+                row.name:SetText(ItemName(e.itemID))
+                if r then
+                    row.line:SetText(L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
+                        Money(r.profit), math.floor(r.pct + 0.5)))
+                    row.btn:SetText(L.AH_BUY)
+                    row.btn:SetEnabled(not quote)
+                else
+                    local now = (m.cur and m.age <= 1) and Money(m.cur) or "?"
+                    local tag = m.bargain and ("|cff40ff40" .. L.AH_MKT_BARGAIN:format(math.floor(m.drop * 100 + 0.5)) .. "|r ") or ""
+                    row.line:SetText(tag .. L.AH_MKT_LINE:format(m.days, ns.Market.WINDOW, math.floor(m.qty + 0.5), Money(m.mean), now))
+                    row.btn:SetText(L.AH_MKT_CHECK)
+                    row.btn:SetEnabled(not searching and not quick)
+                end
+            elseif e.kind == "ignored" then
                 local nm = ItemName(e.itemID)
                 if nm:find("^item:") and NonEmpty(e.v.name) then nm = e.v.name end
                 row.name:SetText(nm)
@@ -1436,6 +1500,14 @@ function F:RowTooltip(owner, e)
         end
         if #ladder > 6 then GameTooltip:AddLine(L.AH_TIP_MORE:format(#ladder - 6), 0.6, 0.6, 0.6) end
     end
+    local mi = ns.Market and ns.Market:Info(e.itemID)
+    if mi then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(L.AH_TIP_AUCTIONATOR, 1, 0.82, 0)
+        GameTooltip:AddDoubleLine(L.AH_TIP_DAYS, mi.days .. "/" .. ns.Market.WINDOW, 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L.AH_TIP_LISTED, tostring(math.floor(mi.qty + 0.5)), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine(L.AH_TIP_MEAN, Money(mi.mean), 1, 1, 1, 1, 1, 1)
+    end
     local r = e.r
     if r then
         GameTooltip:AddLine(" ")
@@ -1472,7 +1544,7 @@ local function BuildPanel()
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
     panel.quick = CreateFrame("Button", "MilkshaksonTraderAHQuick", panel, "UIPanelButtonTemplate")
-    panel.quick:SetSize(152, 22)
+    panel.quick:SetSize((PW - 26) / 2, 22)
     panel.quick:SetPoint("TOPLEFT", 10, -30)
     panel.quick:SetText(L.AH_QUICK)
     panel.quick:SetScript("OnClick", function() F:QuickScan() end)
@@ -1483,16 +1555,18 @@ local function BuildPanel()
     end)
     panel.quick:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.scan = CreateFrame("Button", "MilkshaksonTraderAHScan", panel, "UIPanelButtonTemplate")
-    panel.scan:SetSize(152, 22)
+    panel.scan:SetSize((PW - 26) / 2, 22)
     panel.scan:SetPoint("LEFT", panel.quick, "RIGHT", 6, 0)
     panel.scan:SetScript("OnClick", function() F:Scan() end)
     panel.watch = CreateFrame("Button", "MilkshaksonTraderAHWatch", panel, "UIPanelButtonTemplate")
-    panel.watch:SetSize(152, 22)
+    panel.watch:SetSize((PW - 26) / 2, 22)
     panel.watch:SetPoint("TOPLEFT", 10, -56)
     panel.watch:SetText(L.AH_WATCH)
-    panel.watch:SetScript("OnClick", function() F:SearchWatch() end)
+    panel.watch:SetScript("OnClick", function()
+        if panelTab == "market" then F:SearchMarket() else F:SearchWatch() end
+    end)
     panel.list = CreateFrame("Button", "MilkshaksonTraderAHList", panel, "UIPanelButtonTemplate")
-    panel.list:SetSize(152, 22)
+    panel.list:SetSize((PW - 26) / 2, 22)
     panel.list:SetPoint("LEFT", panel.watch, "RIGHT", 6, 0)
     panel.list:SetText(L.AH_WATCH_EDIT)
     panel.list:SetScript("OnClick", function() F:ToggleWatchFrame() end)
@@ -1525,17 +1599,19 @@ local function BuildPanel()
     end)
     panel.budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.tabs = {}
+    local TAB_W = math.floor((PW - 20 - 12) / 4)
     local function Tab(key, label, x)
         local b = CreateFrame("Button", "MilkshaksonTraderAHTab" .. key, panel, "UIPanelButtonTemplate")
-        b:SetSize(100, 22)
+        b:SetSize(TAB_W, 22)
         b:SetPoint("TOPLEFT", x, -128)
         b:SetText(label)
         b:SetScript("OnClick", function() F:SetTab(key) end)
         panel.tabs[key] = b
     end
     Tab("scan", L.AH_TAB_SCAN, 10)
-    Tab("list", L.AH_TAB_LIST, 114)
-    Tab("ignored", L.AH_TAB_IGNORED, 218)
+    Tab("market", L.AH_TAB_MARKET, 10 + (TAB_W + 4))
+    Tab("list", L.AH_TAB_LIST, 10 + (TAB_W + 4) * 2)
+    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 3)
     panel.msg = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.msg:SetPoint("BOTTOMLEFT", 12, 10)
     panel.msg:SetPoint("RIGHT", -12, 0)
@@ -1607,6 +1683,7 @@ local function BuildPanel()
             if not e then return end
             if e.kind == "hold" then F:Post(e.itemID)
             elseif e.kind == "ignored" then F:Unignore(e.itemID)
+            elseif e.kind == "market" and not e.r then F:Search(e.itemID); F:Render()
             else F:Buy(e.r) end
         end)
         -- "+ List" for scan suggestions not in the search list; "In list" when it is.

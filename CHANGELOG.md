@@ -1,6 +1,10 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Traded** tab (uses **Auctionator**, optional): the items that trade steadily on your realm, from Auctionator's price history of the last 14 days — seen on most days, many listed, stable price. Bargains (last price 20%+ under the average) come first. "Search traded" checks the current prices of the top 30 and shows the flips; "Check" checks one. Without Auctionator the tab says it needs it; the rest of the panel works the same. Auctionator keeps no sales, so this is "steadily traded", not "most sold".
+- Bargain search: items the Trader has no usual price for use Auctionator's average when it is installed.
+- Item tooltips in the panel show Auctionator's days seen / listed per day / average price.
+- Panel 50 px wider (four tabs).
 - AH panel list redone: bordered box, striped rows, hover highlight, icon border and name in the item's quality color, "1-8 of N" under it; the buttons no longer cover the text.
 - Red "x" on every row: a suggestion is ignored; something you bought opens a menu (remove from the list / ignore the item); in "My list" it takes the item out of your search list.
 - AH panel: **ignore list**. The "x" on a suggestion hides that item for good (e.g. items someone lists but that can't be resold); it is skipped by scans and bargain searches. Tab **Ignored** lists them with **Restore**. Adding an item to your search list also takes it out of the ignore list. Tabs renamed: Whole AH / My list / Ignored.

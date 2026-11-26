@@ -22,5 +22,6 @@ Store.lua
 Capture.lua
 Auction.lua
 Trader.lua
+Market.lua
 Flip.lua
 Options.lua
