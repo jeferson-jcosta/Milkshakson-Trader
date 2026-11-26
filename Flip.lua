@@ -94,6 +94,7 @@ function F:Init(s)
     end
     settings.ahWatch = settings.ahWatch or { 2589 }
     settings.ahHold = settings.ahHold or {}
+    settings.ahIgnore = settings.ahIgnore or {}   -- itemID -> { name, t }: never suggested again
     settings.ahMailSeen = settings.ahMailSeen or {}
     settings.ahPrice = settings.ahPrice or {}     -- itemID -> { p = usual price (qty-weighted median), t = time }
 end
@@ -176,6 +177,7 @@ end
 local function Evaluate(itemID)
     local ladder = ladders[itemID]
     if not ladder or #ladder < 2 then return nil end
+    if settings.ahIgnore[itemID] then return nil end
     -- (search-list membership is shown in the panel, not used here)
     local r = F.Analyze(ladder, Options(itemID))
     if r then r.itemID, r.name = itemID, ItemName(itemID) end
@@ -392,7 +394,7 @@ local function QuickPick()
     local cands, known = {}, 0
     for id, b in pairs(quick.seen) do
         local m = settings.ahPrice[id]
-        if m and m.p and m.p > 0 then
+        if m and m.p and m.p > 0 and not settings.ahIgnore[id] then
             known = known + 1
             if (b.qty or 0) >= 2 and b.min and b.min <= m.p * (1 - QUICK_DROP) then
                 cands[#cands + 1] = { id = id, r = b.min / m.p }
@@ -849,6 +851,7 @@ end
 function F:WatchAdd(id)
     for _, x in ipairs(settings.ahWatch) do if x == id then return false end end
     settings.ahWatch[#settings.ahWatch + 1] = id
+    settings.ahIgnore[id] = nil
     Say(L.AH_WATCH_ADD:format(ItemName(id)))
     F:RenderWatch()
     return true
@@ -869,6 +872,40 @@ end
 
 function F:WatchToggle(id)
     if not F:WatchRemove(id) then F:WatchAdd(id) end
+end
+
+-- Ignore list: items that can't be resold (or that you just don't want) are
+-- never suggested again until you take them out (tab "Ignored").
+function F:IsIgnored(id) return settings.ahIgnore[id] ~= nil end
+
+function F:Ignored()
+    local t = {}
+    for id, v in pairs(settings.ahIgnore) do t[#t + 1] = { id = id, v = v } end
+    table.sort(t, function(a, b) return (a.v.t or 0) > (b.v.t or 0) end)
+    return t
+end
+
+function F:Ignore(id)
+    if not id or settings.ahIgnore[id] then return false end
+    settings.ahIgnore[id] = { name = NonEmpty(ItemName(id)), t = time() }
+    for i = #results, 1, -1 do
+        if results[i].itemID == id then table.remove(results, i) end
+    end
+    local w = settings.ahWatch
+    for i = #w, 1, -1 do if w[i] == id then table.remove(w, i) end end
+    Say(L.AH_IGNORED:format(ItemName(id)))
+    F:RenderWatch()
+    F:Render()
+    return true
+end
+
+function F:Unignore(id)
+    if not settings.ahIgnore[id] then return false end
+    settings.ahIgnore[id] = nil
+    Say(L.AH_UNIGNORED:format(ItemName(id)))
+    UpdateItem(id)
+    F:Render()
+    return true
 end
 
 local function ItemFromText(t)
@@ -1174,6 +1211,11 @@ local function Entries()
         entries[#entries + 1] = { kind = "hold", itemID = id, h = h }
     end
     table.sort(entries, function(a, b) return (a.h.time or 0) > (b.h.time or 0) end)
+    if panelTab == "ignored" then
+        wipe(entries)
+        for _, x in ipairs(F:Ignored()) do entries[#entries + 1] = { kind = "ignored", itemID = x.id, v = x.v } end
+        return entries
+    end
     if panelTab == "list" then
         -- only what is in the search list (bought ones first, to post)
         wipe(entries)
@@ -1234,7 +1276,10 @@ function F:Render()
     panel.scan:SetEnabled(left <= 0 and not scanning and not quick)
     panel.quick:SetEnabled(not quick and not scanning)
     panel.empty:SetShown(#list == 0)
-    panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or L.AH_EMPTY)
+    panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or panelTab == "ignored" and L.AH_IGNORE_EMPTY or L.AH_EMPTY)
+    local nIgn = 0
+    for _ in pairs(settings.ahIgnore) do nIgn = nIgn + 1 end
+    panel.tabs.ignored:SetText(nIgn > 0 and L.AH_TAB_IGNORED_N:format(nIgn) or L.AH_TAB_IGNORED)
     panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
     if not panel.budget:HasFocus() then
         panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
@@ -1252,7 +1297,19 @@ function F:Render()
             local watched = showAdd and F:IsWatched(e.itemID)
             row.add:SetShown(showAdd and not watched)
             row.inList:SetShown(showAdd and watched)
-            if e.kind == "watch" then
+            -- "x" (ignore) on AH suggestions only, not on what you already bought
+            local canIgnore = showAdd and e.kind == "buy"
+            row.ign:SetShown(canIgnore)
+            row.name:SetPoint("RIGHT", canIgnore and -162 or -136, 0)
+            row.line:SetPoint("RIGHT", canIgnore and -162 or -136, 0)
+            if e.kind == "ignored" then
+                local nm = ItemName(e.itemID)
+                if nm:find("^item:") and NonEmpty(e.v.name) then nm = e.v.name end
+                row.name:SetText(nm)
+                row.line:SetText(L.AH_IGNORED_LINE:format(date("%d/%m %H:%M", e.v.t or 0)))
+                row.btn:SetText(L.AH_UNIGNORE)
+                row.btn:SetEnabled(true)
+            elseif e.kind == "watch" then
                 local ladder = ladders[e.itemID]
                 row.name:SetText(ItemName(e.itemID))
                 if ladder and ladder[1] then
@@ -1402,14 +1459,15 @@ local function BuildPanel()
     panel.tabs = {}
     local function Tab(key, label, x)
         local b = CreateFrame("Button", "MilkshaksonTraderAHTab" .. key, panel, "UIPanelButtonTemplate")
-        b:SetSize(150, 22)
+        b:SetSize(100, 22)
         b:SetPoint("TOPLEFT", x, -128)
         b:SetText(label)
         b:SetScript("OnClick", function() F:SetTab(key) end)
         panel.tabs[key] = b
     end
     Tab("scan", L.AH_TAB_SCAN, 10)
-    Tab("list", L.AH_TAB_LIST, 166)
+    Tab("list", L.AH_TAB_LIST, 114)
+    Tab("ignored", L.AH_TAB_IGNORED, 218)
     panel.msg = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.msg:SetPoint("BOTTOMLEFT", 12, 10)
     panel.msg:SetPoint("RIGHT", -12, 0)
@@ -1444,7 +1502,9 @@ local function BuildPanel()
         row.btn:SetScript("OnClick", function()
             local e = rowEntry[i]
             if not e then return end
-            if e.kind == "hold" then F:Post(e.itemID) else F:Buy(e.r) end
+            if e.kind == "hold" then F:Post(e.itemID)
+            elseif e.kind == "ignored" then F:Unignore(e.itemID)
+            else F:Buy(e.r) end
         end)
         -- "+ List" for scan suggestions not in the search list; "In list" when it is.
         row.add = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
@@ -1455,6 +1515,20 @@ local function BuildPanel()
             local e = rowEntry[i]
             if e then F:WatchAdd(e.itemID); F:Render() end
         end)
+        row.ign = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.ign:SetSize(22, 22)
+        row.ign:SetPoint("RIGHT", row.add, "LEFT", -4, 0)
+        row.ign:SetText("x")
+        row.ign:SetScript("OnClick", function()
+            local e = rowEntry[i]
+            if e then GameTooltip:Hide(); F:Ignore(e.itemID) end
+        end)
+        row.ign:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L.AH_IGNORE_TIP, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        row.ign:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row.inList = row:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
         row.inList:SetPoint("CENTER", row.add, "CENTER", 0, 0)
         row.inList:SetText(L.AH_IN_LIST)

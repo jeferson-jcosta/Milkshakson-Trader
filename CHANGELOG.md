@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- AH panel: **ignore list**. The "x" on a suggestion hides that item for good (e.g. items someone lists but that can't be resold); it is skipped by scans and bargain searches. Tab **Ignored** lists them with **Restore**. Adding an item to your search list also takes it out of the ignore list. Tabs renamed: Whole AH / My list / Ignored.
 - Buy: the confirmation only appears when the purchase is still profitable at the price the game quotes; otherwise it is cancelled and the message shows the loss (losses were shown as positive numbers).
 - Sell: first checks the current price (if older than a minute), then says whether it is worth it — cheapest now, your price 1c under it, what you get after the cut and deposit, profit — and only then fills the Sell tab. When the market is under your break-even it says so and does not fill it.
 - Buy: when the prices of the item are older than a minute (from a scan), the first click checks the current prices and updates the row (or says the flip is gone); a second click buys.
