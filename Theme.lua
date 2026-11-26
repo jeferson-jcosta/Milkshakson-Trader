@@ -14,8 +14,9 @@ T.THEMES = {
         crest = "Interface\\Timer\\Alliance-Logo",
         -- flat blue buttons in place of the game's red art: bottom / top of the
         -- gradient, border; pressed and disabled are derived
-        -- buttons: the window's own dark blue with a blue border; lighter on hover
-        button = { fill = { 0.08, 0.10, 0.16 }, hover = { 0.14, 0.20, 0.34 }, edge = { 0.35, 0.55, 1 }, edgeHover = { 0.6, 0.78, 1 } },
+        -- buttons: the list box's dark color with a blue border
+        -- (fill = exactly the list box color; user: "o azul escuro, tal qual o fundo")
+        button = { fill = { 0.025, 0.03, 0.045 }, hover = { 0.05, 0.065, 0.10 }, edge = { 0.35, 0.55, 1 }, edgeHover = { 0.6, 0.78, 1 } },
     },
     horde = {
         bg = { 0.08, 0.05, 0.05, 0.94 }, border = { 0.9, 0.25, 0.15, 1 },
