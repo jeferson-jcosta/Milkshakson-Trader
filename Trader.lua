@@ -164,6 +164,7 @@ function ns:ShowExport()
         sf:SetScrollChild(eb)
         f.edit = eb
         exportFrame = f
+        ns.Theme:Skin(f, "tree")
     end
     exportFrame.title:SetText(L.EXPORT_TITLE)
     local text = Store:ExportCSV(Store:List(search and search:GetText() or ""))
@@ -324,6 +325,7 @@ local function Build()
     local exp = Button(frame, L.EXPORT, 80, function() ns:ShowExport() end)
     exp:SetPoint("RIGHT", opts, "LEFT", -4, 0)
     frame.exportButton = exp
+    ns.Theme:Skin(frame, "tree")
 
     search = CreateFrame("EditBox", "MilkshaksonTraderSearch", frame, "SearchBoxTemplate")
     search:SetSize(W - 28, 20)

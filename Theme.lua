@@ -10,6 +10,7 @@ T.THEMES = {
         bg = { 0.03, 0.06, 0.14, 0.92 }, border = { 0.35, 0.55, 1, 1 },
         title = { 0.6, 0.8, 1 }, accent = { 0.4, 0.65, 1 }, list = { 0.02, 0.04, 0.10, 0.88 },
         crest = "Interface\\Timer\\Alliance-Logo",
+        button = { 0.45, 0.65, 1 },   -- the game's red buttons, greyed and tinted blue
     },
     horde = {
         bg = { 0.13, 0.03, 0.02, 0.92 }, border = { 0.9, 0.25, 0.15, 1 },
@@ -56,6 +57,32 @@ local function Paint(x)
             o.crest:SetAlpha(0.07)
             o.crest:SetShown(ok ~= false)
         end
+    elseif kind == "tree" then
+        -- every red game button (UIPanelButtonTemplate: Left/Middle/Right) under it;
+        -- tabs (they have LeftActive) keep their own art
+        local seen = {}
+        local function Walk(f, depth)
+            if depth > 8 or seen[f] then return end
+            seen[f] = true
+            for _, c in ipairs({ f:GetChildren() }) do
+                if type(c) == "table" then
+                    local l, m, r = rawget(c, "Left"), rawget(c, "Middle"), rawget(c, "Right")
+                    if l and m and r and not rawget(c, "LeftActive") and l.SetDesaturated then
+                        for _, t in ipairs({ l, m, r }) do
+                            if th.button then
+                                t:SetDesaturated(true)
+                                t:SetVertexColor(th.button[1], th.button[2], th.button[3])
+                            else
+                                t:SetDesaturated(false)
+                                t:SetVertexColor(1, 1, 1)
+                            end
+                        end
+                    end
+                    Walk(c, depth + 1)
+                end
+            end
+        end
+        Walk(o, 0)
     elseif kind == "title" then
         o:SetTextColor(th.title[1], th.title[2], th.title[3])
     elseif kind == "accent" then
@@ -64,6 +91,7 @@ local function Paint(x)
 end
 
 -- kind: "window" (backdrop + crest; alpha = crest size), "box" (list backdrop),
+-- "tree" (game buttons inside a frame; register once its buttons exist),
 -- "title" (font string), "accent" (texture; alpha = its alpha)
 function T:Skin(obj, kind, alpha)
     if not obj then return end

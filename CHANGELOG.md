@@ -1,7 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
-- **Alliance / Horde theme** for every Trader window: blue or red background and border, title and highlight colors, and the faction crest faint in the background. Options > Appearance: My faction (default), Alliance or Horde.
+- **Alliance / Horde theme** for every Trader window: blue or red background and border, title and highlight colors, buttons (the game's red buttons are tinted blue for the Alliance), and the faction crest faint in the background. Options > Appearance: My faction (default), Alliance or Horde.
 - **Options gear** at the top of the AH panel and of the search list window.
 - AH panel tabs are real tabs now (the game's top tab style, sitting on the list); the selected one is clearly raised. (Clients without that template get buttons with a gold bar under the selected one.)
 - Scroll bars on the AH panel list and the search list window when there are more items than fit (drag, click the track or use the wheel).

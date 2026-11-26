@@ -864,6 +864,7 @@ function F:Confirm(text, price, onOK, onCancel)
             if f then f() end
         end)
         tinsert(UISpecialFrames, "MilkshaksonTraderConfirm")
+        if ns.Theme then ns.Theme:Skin(confirm, "tree") end
     end
     if confirm:IsShown() then confirm:Hide() end
     confirm.text:SetText(text)
@@ -1286,6 +1287,7 @@ local function BuildWatch()
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, d) watchOffset = watchOffset - d; F:RenderWatch() end)
     f:SetScript("OnShow", function() F:RenderWatch() end)
+    if ns.Theme then ns.Theme:Skin(f, "tree") end
     f:Hide()
 end
 
@@ -1952,6 +1954,7 @@ local function BuildPanel()
         row.inList:SetText(L.AH_IN_LIST)
         rows[i] = row
     end
+    if ns.Theme then ns.Theme:Skin(panel, "tree") end
     panel:EnableMouseWheel(true)
     panel:SetScript("OnMouseWheel", function(_, d) offset = offset - d; F:Render() end)
     panel:SetScript("OnShow", function() F:Render() end)
