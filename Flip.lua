@@ -284,6 +284,14 @@ local function SearchWithTimeout(id)
 end
 
 NextSearch = function()
+    -- a purchase is being confirmed: wait (one waiter at a time), then go on
+    if quote and #searchQueue > 0 then
+        if not F.waitQ then
+            F.waitQ = true
+            C_Timer.After(0.5, function() F.waitQ = nil; NextSearch() end)
+        end
+        return
+    end
     local id = table.remove(searchQueue, 1)
     if id then
         SearchWithTimeout(id)
@@ -1492,21 +1500,30 @@ function F:Tab() return panelTab end
 -- in settings.ahGoblin (SavedVariables) for diagnostics.
 local GOBLIN_TRIES = { { "display", 7052 }, { "creature", 3391 }, { "creature", 4624 } }
 local WALK, CHEER = 4, 68   -- AnimationData: Walk, EmoteCheer
-local SPEED, GW, GH = 45, 110, 140
+local SPEED, GW, GH, GY = 45, 70, 86, 34   -- model size and height above the box bottom
+local BUSY_ROWS = 5                          -- rows of finds shown above the goblin's strip
 function F:Goblin(box)
+    -- a strip at the bottom of the list box (the finds are listed above it)
     local g = CreateFrame("Frame", nil, box)
-    g:SetAllPoints()
+    g:SetPoint("BOTTOMLEFT", 4, 4)
+    g:SetPoint("BOTTOMRIGHT", -4, 4)
+    g:SetHeight(3 * ROW_H - 8)
     g:Hide()
-    g.text = g:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    g.text:SetPoint("BOTTOMLEFT", 10, 14)
-    g.text:SetPoint("BOTTOMRIGHT", -10, 14)
+    local line = g:CreateTexture(nil, "BORDER")
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", 4, 0)
+    line:SetPoint("TOPRIGHT", -4, 0)
+    line:SetColorTexture(1, 1, 1, 0.08)
+    g.text = g:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    g.text:SetPoint("BOTTOMLEFT", 8, 4)
+    g.text:SetPoint("BOTTOMRIGHT", -8, 4)
     g.text:SetJustifyH("CENTER")
     local hint = g:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    hint:SetPoint("BOTTOM", g.text, "TOP", 0, 6)
+    hint:SetPoint("BOTTOM", g.text, "TOP", 0, 3)
     hint:SetText(L.AH_BUSY)
     local m = CreateFrame("PlayerModel", "MilkshaksonTraderGoblin", g)
     m:SetSize(GW, GH)
-    m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4, 60)
+    m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4, GY)
     g.model, g.x, g.dir, g.try, g.loaded = m, 0, 1, 0, false
     local function Note(what)
         if not settings then return end
@@ -1565,7 +1582,7 @@ function F:Goblin(box)
             Walk()
         end
         m:ClearAllPoints()
-        m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4 + self.x, 60)
+        m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4 + self.x, GY)
     end)
     return g
 end
@@ -1686,16 +1703,21 @@ function F:Render()
     for _, b in pairs(panel.tabs) do b:SetShown(not busy) end
     panel.stop:SetShown(busy)
     panel.goblin:SetShown(busy)
+    local shown = ROWS
     if busy then
+        -- the finds as they come (only what you can buy now), the goblin under them
         panel.goblin.text:SetText(Status())
-        panel.empty:Hide()
-        panel.more:SetText("")
-        for i = 1, ROWS do rows[i]:Hide(); rowEntry[i] = nil end
-        panel.bar:Hide()
-        return
+        local finds = {}
+        for _, e in ipairs(list) do
+            if e.r and e.kind ~= "hold" then finds[#finds + 1] = e end
+        end
+        list, shown = finds, BUSY_ROWS
+        offset = math.max(0, math.min(offset, #list - shown))
+        panel.empty:SetText(L.AH_BUSY_NONE)
+        panel.empty:SetShown(#list == 0)
     end
     for i = 1, ROWS do
-        local row, e = rows[i], list[i + offset]
+        local row, e = rows[i], (i <= shown) and list[i + offset] or nil
         rowEntry[i] = e
         if not e then
             row:Hide()
@@ -1778,8 +1800,8 @@ function F:Render()
             LayoutRow(row)
         end
     end
-    panel.more:SetText(#list > ROWS and L.AH_ROWS:format(offset + 1, math.min(#list, offset + ROWS), #list) or "")
-    panel.bar:Update(#list, ROWS, offset)
+    panel.more:SetText(#list > shown and L.AH_ROWS:format(offset + 1, math.min(#list, offset + shown), #list) or "")
+    panel.bar:Update(#list, shown, offset)
 end
 
 -- Hover: the game's item tooltip plus the prices the addon knows.
