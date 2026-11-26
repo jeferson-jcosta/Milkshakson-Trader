@@ -1317,9 +1317,11 @@ function F:SetTab(t)
 end
 function F:Tab() return panelTab end
 
--- Walking goblin (3D model of a goblin NPC) shown while searching. SetCreature
--- loads the NPC's model from the game data; if none loads, only the text shows.
-local GOBLINS = { 3391, 4624 }          -- Gazlowe, Booty Bay Bruiser
+-- Walking goblin shown while searching: Gazlowe's creature display (7052), else
+-- the NPC by ID (Gazlowe 3391, Booty Bay Bruiser 4624). Models load
+-- asynchronously: each try gets a moment before the next; what happened is kept
+-- in settings.ahGoblin (SavedVariables) for diagnostics.
+local GOBLIN_TRIES = { { "display", 7052 }, { "creature", 3391 }, { "creature", 4624 } }
 local WALK, SPEED, GW, GH = 4, 45, 110, 140
 function F:Goblin(box)
     local g = CreateFrame("Frame", nil, box)
@@ -1332,25 +1334,42 @@ function F:Goblin(box)
     local hint = g:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hint:SetPoint("BOTTOM", g.text, "TOP", 0, 6)
     hint:SetText(L.AH_BUSY)
-    local m = CreateFrame("PlayerModel", nil, g)
+    local m = CreateFrame("PlayerModel", "MilkshaksonTraderGoblin", g)
     m:SetSize(GW, GH)
-    g.model, g.x, g.dir, g.try = m, 0, 1, 1
-    local function Load()
-        local id = GOBLINS[g.try]
-        if not id then return end
-        if m.ClearModel then pcall(m.ClearModel, m) end
-        pcall(m.SetCreature, m, id)
+    m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4, 60)
+    g.model, g.x, g.dir, g.try, g.loaded = m, 0, 1, 0, false
+    local function Note(what)
+        if not settings then return end
+        local fid = m.GetModelFileID and select(2, pcall(m.GetModelFileID, m))
+        settings.ahGoblin = { try = g.try, what = what, fileID = tostring(fid), t = time() }
     end
     local function Walk()
         if m.SetAnimation then pcall(m.SetAnimation, m, WALK) end
         if m.SetFacing then pcall(m.SetFacing, m, g.dir > 0 and math.pi / 2 or -math.pi / 2) end
     end
-    m:SetScript("OnModelLoaded", Walk)
-    Load()
+    local Next
+    Next = function()
+        g.try = g.try + 1
+        local t = GOBLIN_TRIES[g.try]
+        if not t then Note("none loaded"); return end
+        if m.ClearModel then pcall(m.ClearModel, m) end
+        local ok = pcall(t[1] == "display" and m.SetDisplayInfo or m.SetCreature, m, t[2])
+        Note(t[1] .. " " .. t[2] .. (ok and " set" or " error"))
+        -- not loaded in 2 s: next one
+        if C_Timer and C_Timer.After then
+            local mine = g.try
+            C_Timer.After(2, function()
+                if g.try == mine and not g.loaded then Next() end
+            end)
+        end
+    end
+    m:SetScript("OnModelLoaded", function()
+        g.loaded = true
+        Note("loaded")
+        Walk()
+    end)
     g:SetScript("OnShow", function()
-        -- nothing loaded with this NPC: try the next one
-        local fid = m.GetModelFileID and m:GetModelFileID()
-        if not fid and GOBLINS[g.try + 1] then g.try = g.try + 1; Load() end
+        if g.try == 0 then Next() end
         Walk()
     end)
     g:SetScript("OnUpdate", function(self, el)
