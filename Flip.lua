@@ -32,6 +32,7 @@ F.DEFAULTS = {
     ahMinProfit = 100,    -- copper
     ahMinPct = 10,        -- % of the money spent
     ahMinUnit = 0,        -- copper of profit per item bought (0 = off)
+    ahOnlyFlips = false,  -- Popular / My list: show only what you can flip now
     ahDuration = 1,       -- 1/2/3 = shortest/middle/longest
     ahMaxSpend = 0,       -- copper, 0 = all the gold on the character ("Spend now" box)
     ahLastScan = 0,
@@ -1704,6 +1705,19 @@ function F:Render()
     panel.stop:SetShown(busy)
     panel.goblin:SetShown(busy)
     local shown = ROWS
+    local filterable = panelTab == "market" or panelTab == "list"
+    panel.show:SetShown(filterable and not busy)
+    for k, rb in pairs(panel.showRadio) do rb:SetChecked((k == "flips") == (settings.ahOnlyFlips and true or false)) end
+    if filterable and settings.ahOnlyFlips and not busy then
+        local only = {}
+        for _, e in ipairs(list) do
+            if e.r and e.kind ~= "hold" then only[#only + 1] = e end
+        end
+        if #list > 0 then panel.empty:SetText(L.AH_ONLY_NONE) end   -- (else the tab's own empty text)
+        list = only
+        offset = math.max(0, math.min(offset, #list - ROWS))
+        panel.empty:SetShown(#list == 0)
+    end
     if busy then
         -- the finds as they come (only what you can buy now), the goblin under them
         panel.goblin.text:SetText(Status())
@@ -2007,6 +2021,31 @@ local function BuildPanel()
     panel.more = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     panel.more:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -4, -3)
     panel.more:SetJustifyH("RIGHT")
+    -- Show: All / Only opportunities (Popular and My list)
+    panel.show = CreateFrame("Frame", nil, panel)
+    panel.show:SetSize(260, 18)
+    panel.show:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 2, -1)
+    local showLabel = panel.show:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    showLabel:SetPoint("LEFT", 0, 0)
+    showLabel:SetText(L.AH_SHOW)
+    panel.showRadio = {}
+    local prev = showLabel
+    for _, o in ipairs({ { "all", L.AH_SHOW_ALL }, { "flips", L.AH_SHOW_FLIPS } }) do
+        local rb = CreateFrame("CheckButton", nil, panel.show, "UIRadioButtonTemplate")
+        rb:SetSize(16, 16)
+        rb:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+        local t = panel.show:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        t:SetPoint("LEFT", rb, "RIGHT", 2, 0)
+        t:SetText(o[2])
+        local key = o[1]
+        rb:SetScript("OnClick", function()
+            settings.ahOnlyFlips = key == "flips"
+            offset = 0
+            F:Render()
+        end)
+        panel.showRadio[key] = rb
+        prev = t
+    end
     -- busy: a goblin walks back and forth in the list box
     panel.stop = CreateFrame("Button", "MilkshaksonTraderAHStop", panel, "UIPanelButtonTemplate")
     panel.stop:SetSize(PW - 20, 22)

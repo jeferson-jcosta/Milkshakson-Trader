@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- "Show: All / Only opportunities" under the list (Popular and My list): only the items you can flip now. Remembered.
 - During a search the flips are listed **as soon as they are found** (up to 5 rows, Buy works right away) with the goblin walking in a strip under them; the search pauses while a purchase is being confirmed and goes on after.
 - Popular and My list: items you can flip now (a Buy suggestion) come first, biggest profit on top; then the rest.
 - New filter: **minimum profit per item**, typed in the AH panel next to "Max per buy" (e.g. 5c or 1s; empty = any). Your gold moved to the title bar, next to the gear. A buy is only suggested (and only confirmed at the quoted price) when every item gives at least that much profit after the AH cut and deposit.
