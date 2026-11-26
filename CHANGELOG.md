@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- AH panel tabs: the selected one is lit with gold text and a gold bar under it; the others are dimmed.
 - Scroll bars on the AH panel list and the search list window when there are more items than fit (drag, click the track or use the wheel).
 - While a search runs (full scan, bargain search, "Search my list", "Search popular") the other buttons and tabs hide; a goblin (Gazlowe) walks back and forth in the list and cheers when the search finds a flip, with the progress under it; and a **Stop** button ends the search. A single price check (Buy refresh, "Check") does not hide anything.
 - **Popular** tab (uses **Auctionator**, optional): the items that trade steadily on your realm, from Auctionator's price history of the last 14 days — seen on most days, many listed, stable price. Bargains (last price 20%+ under the average) come first. "Search popular" checks the current prices of the top 30 and shows the flips; "Check" checks one. Without Auctionator the tab says it needs it; the rest of the panel works the same. Auctionator keeps no sales, so this is "steadily traded", not "most sold". (ptBR: "Negociados".)

@@ -1515,8 +1515,16 @@ end
 function F:Render()
     if not panel or not panel:IsShown() then return end
     local list = Entries()
+    -- selected tab: lit, gold text and a gold bar under it; the others dimmed
     for k, b in pairs(panel.tabs) do
-        if k == panelTab then b:LockHighlight() else b:UnlockHighlight() end
+        local on = k == panelTab
+        if on then b:LockHighlight() else b:UnlockHighlight() end
+        b.sel:SetShown(on)
+        b:SetAlpha(on and 1 or 0.65)
+        local fs = b.GetFontString and b:GetFontString()
+        if fs then
+            if on then fs:SetTextColor(1, 0.82, 0) else fs:SetTextColor(0.75, 0.75, 0.75) end
+        end
     end
     offset = math.max(0, math.min(offset, #list - ROWS))
     panel.status:SetText(Status())
@@ -1766,6 +1774,12 @@ local function BuildPanel()
         b:SetPoint("TOPLEFT", x, -128)
         b:SetText(label)
         b:SetScript("OnClick", function() F:SetTab(key) end)
+        b.sel = b:CreateTexture(nil, "OVERLAY")
+        b.sel:SetColorTexture(1, 0.82, 0, 1)
+        b.sel:SetHeight(3)
+        b.sel:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 3, 1)
+        b.sel:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", -3, 1)
+        b.sel:Hide()
         panel.tabs[key] = b
     end
     Tab("scan", L.AH_TAB_SCAN, 10)
