@@ -1325,9 +1325,8 @@ function F:Tab() return panelTab end
 -- asynchronously: each try gets a moment before the next; what happened is kept
 -- in settings.ahGoblin (SavedVariables) for diagnostics.
 local GOBLIN_TRIES = { { "display", 7052 }, { "creature", 3391 }, { "creature", 4624 } }
-local WALK, LOOT, CHEER = 4, 50, 68   -- AnimationData: Walk, Loot (bends down to pick up), EmoteCheer
+local WALK, CHEER = 4, 68   -- AnimationData: Walk, EmoteCheer
 local SPEED, GW, GH = 45, 110, 140
-local COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 function F:Goblin(box)
     local g = CreateFrame("Frame", nil, box)
     g:SetAllPoints()
@@ -1353,20 +1352,9 @@ function F:Goblin(box)
         if m.SetFacing then pcall(m.SetFacing, m, g.dir > 0 and math.pi / 2 or -math.pi / 2) end
     end
     local function Walk()
-        g.phase, g.left = "walk", 3 + math.random() * 3   -- walks 3-6 s, then picks something up
+        g.phase = "walk"
         Anim(WALK)
         Face()
-    end
-    -- a gold coin that rises from the goblin and fades, with the loot coin sound
-    local coin = g:CreateTexture(nil, "OVERLAY")
-    coin:SetSize(18, 18)
-    coin:SetTexture(COIN_ICON)
-    coin:Hide()
-    local function Coin()
-        coin.t = 0
-        coin:SetAlpha(1)
-        coin:Show()
-        if PlaySound then pcall(PlaySound, (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120) end
     end
     -- found something to flip: he cheers
     function g:Cheer()
@@ -1407,26 +1395,11 @@ function F:Goblin(box)
             self.x = self.x + self.dir * SPEED * el
             if self.x >= w and self.dir > 0 then self.x, self.dir = w, -1; Face()
             elseif self.x <= 0 and self.dir < 0 then self.x, self.dir = 0, 1; Face() end
-            if self.left <= 0 then
-                self.phase, self.left, self.coined = "loot", 1.4, false
-                Anim(LOOT)
-            end
-        elseif self.phase == "loot" then
-            if not self.coined and self.left <= 0.7 then self.coined = true; Coin() end
-            if self.left <= 0 then Walk() end
         elseif self.left <= 0 then   -- cheer over
             Walk()
         end
         m:ClearAllPoints()
         m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4 + self.x, 60)
-        if coin:IsShown() then
-            coin.t = coin.t + el
-            local p = coin.t / 0.9
-            coin:ClearAllPoints()
-            coin:SetPoint("BOTTOM", m, "BOTTOM", 0, GH * 0.55 + 36 * p)
-            coin:SetAlpha(math.max(0, 1 - p))
-            if p >= 1 then coin:Hide() end
-        end
     end)
     return g
 end
