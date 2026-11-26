@@ -1,7 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
-- **Traded** tab (uses **Auctionator**, optional): the items that trade steadily on your realm, from Auctionator's price history of the last 14 days — seen on most days, many listed, stable price. Bargains (last price 20%+ under the average) come first. "Search traded" checks the current prices of the top 30 and shows the flips; "Check" checks one. Without Auctionator the tab says it needs it; the rest of the panel works the same. Auctionator keeps no sales, so this is "steadily traded", not "most sold".
+- **Popular** tab (uses **Auctionator**, optional): the items that trade steadily on your realm, from Auctionator's price history of the last 14 days — seen on most days, many listed, stable price. Bargains (last price 20%+ under the average) come first. "Search popular" checks the current prices of the top 30 and shows the flips; "Check" checks one. Without Auctionator the tab says it needs it; the rest of the panel works the same. Auctionator keeps no sales, so this is "steadily traded", not "most sold". (ptBR: "Negociados".)
 - Bargain search: items the Trader has no usual price for use Auctionator's average when it is installed.
 - Item tooltips in the panel show Auctionator's days seen / listed per day / average price.
 - Panel 50 px wider (four tabs).
