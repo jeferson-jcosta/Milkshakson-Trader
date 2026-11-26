@@ -7,16 +7,18 @@ ns.Theme = T
 
 T.THEMES = {
     alliance = {
-        bg = { 0.03, 0.06, 0.14, 0.92 }, border = { 0.35, 0.55, 1, 1 },
-        title = { 0.6, 0.8, 1 }, accent = { 0.4, 0.65, 1 }, list = { 0.02, 0.04, 0.10, 0.88 },
+        -- near-black background (a touch of blue): the strong blue is for the
+        -- border, title, tabs and buttons, so they stand out
+        bg = { 0.05, 0.06, 0.09, 0.94 }, border = { 0.35, 0.55, 1, 1 },
+        title = { 0.6, 0.8, 1 }, accent = { 0.4, 0.65, 1 }, list = { 0.025, 0.03, 0.045, 0.9 },
         crest = "Interface\\Timer\\Alliance-Logo",
         -- flat blue buttons in place of the game's red art: bottom / top of the
         -- gradient, border; pressed and disabled are derived
-        button = { bottom = { 0.06, 0.24, 0.70 }, top = { 0.16, 0.42, 0.98 }, edge = { 0.55, 0.75, 1 } },
+        button = { bottom = { 0.06, 0.24, 0.70 }, top = { 0.16, 0.42, 0.98 }, edge = { 0.95, 0.78, 0.3 } },
     },
     horde = {
-        bg = { 0.13, 0.03, 0.02, 0.92 }, border = { 0.9, 0.25, 0.15, 1 },
-        title = { 1, 0.45, 0.3 }, accent = { 1, 0.35, 0.2 }, list = { 0.08, 0.02, 0.01, 0.88 },
+        bg = { 0.08, 0.05, 0.05, 0.94 }, border = { 0.9, 0.25, 0.15, 1 },
+        title = { 1, 0.45, 0.3 }, accent = { 1, 0.35, 0.2 }, list = { 0.045, 0.03, 0.03, 0.9 },
         crest = "Interface\\Timer\\Horde-Logo",
     },
 }
