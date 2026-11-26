@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Purchase confirmation redone: solid window with a title, the item (icon, name in its quality color, quantity), a table with Total (and price each), Planned resale and Profit (green), the "price went up" warning in red, and Buy / Cancel buttons.
 - **Alliance / Horde theme** for every Trader window: blue or red background and border, title and highlight colors, buttons (Alliance: the window's dark blue with a blue border instead of the game's red ones; lighter on hover, darker when pressed, grey border when disabled; text boxes keep the game's look), and the faction crest faint in the background. Options > Appearance: My faction (default), Alliance or Horde.
 - **Options gear** at the top of the AH panel and of the search list window.
 - AH panel tabs are real tabs now (the game's top tab style, sitting on the list); the selected one is clearly raised. (Clients without that template get buttons with a gold bar under the selected one.)

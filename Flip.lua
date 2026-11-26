@@ -17,7 +17,7 @@ local SCAN_COOLDOWN = 15 * 60
 local CHUNK = 500
 local TOP = 50
 local ROWS = 8
-local GearButton
+local GearButton, QualityColor
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
 local PW, PH = 380, 548
@@ -555,9 +555,16 @@ local function AskBuy(unit, total)
         F:Render()
         return
     end
-    local text = L.AH_BUY_ASK:format(q.qty, ItemName(q.itemID), Money(total), Money(unit), Money(r.resale), Money(profit))
-    if total > r.cost then text = text .. "\n" .. L.AH_PRICE_UP:format(Money(r.cost)) end
-    F:Confirm(text, nil, function()
+    local spec = {
+        title = L.AH_BUY_TITLE, itemID = q.itemID, qty = q.qty, okText = L.AH_BUY,
+        rows = {
+            { L.AH_ROW_TOTAL, L.AH_ROW_EACH:format(Money(total), Money(unit)) },
+            { L.AH_ROW_RESALE, L.AH_ROW_EACH_ONLY:format(Money(r.resale)) },
+            { L.AH_ROW_PROFIT, Money(profit), { 0.25, 1, 0.25 } },
+        },
+        note = total > r.cost and L.AH_PRICE_UP:format(Money(r.cost)) or nil,
+    }
+    F:Confirm(spec, nil, function()
         Call("C_AuctionHouse.ConfirmCommoditiesPurchase", q.itemID, q.qty)
     end, function()
         Call("C_AuctionHouse.CancelCommoditiesPurchase")
@@ -812,37 +819,72 @@ local function PlainMoney(c)
     return table.concat(t, " ")
 end
 
-function F:Confirm(text, price, onOK, onCancel)
+-- Confirmation window. `what` is a text, or a purchase:
+-- { title, itemID, qty, rows = { { label, value, color } }, note, okText }.
+-- `price` (optional) shows an editable "price each" box; onOK gets it.
+local CONF_W = 360
+function F:Confirm(what, price, onOK, onCancel)
     if not confirm then
         confirm = CreateFrame("Frame", "MilkshaksonTraderConfirm", UIParent, "BackdropTemplate")
-        confirm:SetSize(340, 150)
+        confirm:SetSize(CONF_W, 200)
         confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
         confirm:SetFrameStrata("FULLSCREEN_DIALOG")
         confirm:EnableMouse(true)
         if confirm.SetBackdrop then
-            confirm:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            confirm:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",   -- solid: nothing shows through
+                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
                 insets = { left = 3, right = 3, top = 3, bottom = 3 } })
-            confirm:SetBackdropColor(0, 0, 0, 0.95)
+            confirm:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
         end
-        if ns.Theme then ns.Theme:Skin(confirm, "window", 110) end
+        if ns.Theme then ns.Theme:Skin(confirm, "window", 120) end
+        confirm.title = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        confirm.title:SetPoint("TOPLEFT", 16, -14)
+        if ns.Theme then ns.Theme:Skin(confirm.title, "title") end
+        local sep = confirm:CreateTexture(nil, "ARTWORK")
+        sep:SetHeight(1)
+        sep:SetPoint("TOPLEFT", 12, -38)
+        sep:SetPoint("TOPRIGHT", -12, -38)
+        sep:SetColorTexture(1, 1, 1, 0.12)
+        -- item: icon, name in its quality color, quantity
+        confirm.iconBorder = confirm:CreateTexture(nil, "ARTWORK", nil, 1)
+        confirm.iconBorder:SetSize(38, 38)
+        confirm.iconBorder:SetPoint("TOPLEFT", 16, -48)
+        confirm.icon = confirm:CreateTexture(nil, "ARTWORK", nil, 2)
+        confirm.icon:SetSize(36, 36)
+        confirm.icon:SetPoint("CENTER", confirm.iconBorder, "CENTER")
+        confirm.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        confirm.item = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        confirm.item:SetPoint("TOPLEFT", confirm.iconBorder, "TOPRIGHT", 10, -2)
+        confirm.item:SetPoint("RIGHT", -16, 0)
+        confirm.item:SetJustifyH("LEFT")
+        confirm.qty = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        confirm.qty:SetPoint("BOTTOMLEFT", confirm.iconBorder, "BOTTOMRIGHT", 10, 2)
+        -- label / value rows
+        confirm.rows = {}
+        for i = 1, 4 do
+            local l = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            local v = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            v:SetJustifyH("RIGHT")
+            confirm.rows[i] = { l = l, v = v }
+        end
         confirm.text = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        confirm.text:SetPoint("TOPLEFT", 14, -14)
-        confirm.text:SetPoint("TOPRIGHT", -14, -14)
+        confirm.text:SetPoint("TOPLEFT", 16, -50)
+        confirm.text:SetPoint("TOPRIGHT", -16, -50)
         confirm.text:SetJustifyH("LEFT")
+        confirm.note = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        confirm.note:SetJustifyH("LEFT")
         confirm.price = CreateFrame("EditBox", "MilkshaksonTraderConfirmPrice", confirm, "InputBoxTemplate")
         confirm.price:SetSize(110, 20)
         confirm.price:SetAutoFocus(false)
         confirm.priceLabel = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         confirm.priceLabel:SetText(L.AH_PRICE_LABEL)
-        confirm.priceLabel:SetPoint("BOTTOMLEFT", 16, 48)
+        confirm.priceLabel:SetPoint("BOTTOMLEFT", 18, 50)
         confirm.price:SetPoint("LEFT", confirm.priceLabel, "RIGHT", 10, 0)
         confirm.ok = CreateFrame("Button", "MilkshaksonTraderConfirmOK", confirm, "UIPanelButtonTemplate")
-        confirm.ok:SetSize(110, 22)
+        confirm.ok:SetSize(140, 26)
         confirm.ok:SetPoint("BOTTOMRIGHT", confirm, "BOTTOM", -6, 14)
-        confirm.ok:SetText(L.AH_CONFIRM)
         confirm.cancel = CreateFrame("Button", "MilkshaksonTraderConfirmCancel", confirm, "UIPanelButtonTemplate")
-        confirm.cancel:SetSize(110, 22)
+        confirm.cancel:SetSize(140, 26)
         confirm.cancel:SetPoint("BOTTOMLEFT", confirm, "BOTTOM", 6, 14)
         confirm.cancel:SetText(CANCEL or "Cancel")
         confirm.ok:SetScript("OnClick", function()
@@ -867,11 +909,52 @@ function F:Confirm(text, price, onOK, onCancel)
         if ns.Theme then ns.Theme:Skin(confirm, "tree") end
     end
     if confirm:IsShown() then confirm:Hide() end
-    confirm.text:SetText(text)
+    local spec = type(what) == "table" and what or nil
+    local y = -50
+    confirm.title:SetText(spec and spec.title or L.AH_CONFIRM_TITLE)
+    confirm.ok:SetText(spec and spec.okText or L.AH_CONFIRM)
+    local item = spec and spec.itemID
+    for _, f in ipairs({ confirm.icon, confirm.iconBorder, confirm.item, confirm.qty }) do f:SetShown(item and true or false) end
+    for _, r in ipairs(confirm.rows) do r.l:Hide(); r.v:Hide() end
+    confirm.text:SetShown(not spec)
+    if spec then
+        if item then
+            confirm.icon:SetTexture(Call("C_Item.GetItemIconByID", item) or 134400)
+            local qc = QualityColor(item)
+            confirm.iconBorder:SetColorTexture(qc[1], qc[2], qc[3], 0.9)
+            confirm.item:SetText(ItemName(item))
+            confirm.item:SetTextColor(qc[1], qc[2], qc[3])
+            confirm.qty:SetText(spec.qty and ("x " .. spec.qty) or "")
+            y = -98
+        end
+        for i, row in ipairs(spec.rows or {}) do
+            local r = confirm.rows[i]
+            if r then
+                r.l:ClearAllPoints(); r.v:ClearAllPoints()
+                r.l:SetPoint("TOPLEFT", 18, y)
+                r.v:SetPoint("TOPRIGHT", -18, y)
+                r.l:SetText(row[1])
+                r.v:SetText(row[2])
+                local c = row[3] or { 1, 1, 1 }
+                r.v:SetTextColor(c[1], c[2], c[3])
+                r.l:Show(); r.v:Show()
+                y = y - 20
+            end
+        end
+    else
+        confirm.text:SetText(what)
+        y = y - math.max(20, math.floor((confirm.text:GetStringHeight() or 20) + 0.5)) - 4
+    end
+    confirm.note:ClearAllPoints()
+    confirm.note:SetPoint("TOPLEFT", 18, y - 4)
+    confirm.note:SetPoint("RIGHT", -18, 0)
+    confirm.note:SetText(spec and spec.note or "")
+    if spec and spec.note then y = y - 22 end
     confirm.withPrice = price ~= nil
     confirm.price:SetShown(price ~= nil)
     confirm.priceLabel:SetShown(price ~= nil)
-    if price then confirm.price:SetText(PlainMoney(price)) end
+    if price then confirm.price:SetText(PlainMoney(price)); y = y - 30 end
+    confirm:SetHeight(-y + 58)
     confirm.onOK, confirm.onCancel = onOK, onCancel
     confirm:Show()
 end
@@ -1473,7 +1556,7 @@ function F:Goblin(box)
 end
 
 local XAction, LayoutRow
-local function QualityColor(itemID)
+QualityColor = function(itemID)
     local q = Call("C_Item.GetItemQualityByID", itemID)
     local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     if c and c.r then return { c.r, c.g, c.b } end
