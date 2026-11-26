@@ -54,6 +54,7 @@ local FRESH = 60                 -- seconds a search stays fresh for buying
 local results = {}
 local scanning, quote, posting
 local searchQueue, searching = {}, nil
+local batch                      -- a list of items is being searched (not a single check)
 local rows, offset, entries = {}, 0, {}
 local confirm
 local watchFrame
@@ -281,7 +282,7 @@ NextSearch = function()
     if id then
         SearchWithTimeout(id)
     else
-        searching = nil
+        searching, batch = nil, nil
         if quick and quick.phase == "search" then
             Say(L.AH_QUICK_DONE:format(quick.n or 0, #results))
             quick = nil
@@ -304,14 +305,27 @@ function F:SearchMarket()
         end
     end
     Say(L.AH_MKT_SEARCHING:format(n))
+    batch = true
     NextSearch()
 end
+
+-- Stops what is running (searches, bargain search, full-scan reading).
+function F:Stop()
+    wipe(searchQueue)
+    searching, quick, scanning, batch = nil, nil, nil, nil
+    Say(L.AH_STOPPED)
+    F:Render()
+end
+
+-- (a single price check - Buy refresh, "Check" - does not hide the panel)
+function F:Busy() return (scanning or quick or (batch and searching)) and true or false end
 
 function F:SearchWatch()
     panelTab = "list"
     wipe(searchQueue)
     for _, id in ipairs(settings.ahWatch) do searchQueue[#searchQueue + 1] = id end
     for id in pairs(settings.ahHold) do searchQueue[#searchQueue + 1] = id end
+    batch = true
     NextSearch()
 end
 
@@ -1303,6 +1317,53 @@ function F:SetTab(t)
 end
 function F:Tab() return panelTab end
 
+-- Walking goblin (3D model of a goblin NPC) shown while searching. SetCreature
+-- loads the NPC's model from the game data; if none loads, only the text shows.
+local GOBLINS = { 3391, 4624 }          -- Gazlowe, Booty Bay Bruiser
+local WALK, SPEED, GW, GH = 4, 45, 110, 140
+function F:Goblin(box)
+    local g = CreateFrame("Frame", nil, box)
+    g:SetAllPoints()
+    g:Hide()
+    g.text = g:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    g.text:SetPoint("BOTTOMLEFT", 10, 14)
+    g.text:SetPoint("BOTTOMRIGHT", -10, 14)
+    g.text:SetJustifyH("CENTER")
+    local hint = g:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("BOTTOM", g.text, "TOP", 0, 6)
+    hint:SetText(L.AH_BUSY)
+    local m = CreateFrame("PlayerModel", nil, g)
+    m:SetSize(GW, GH)
+    g.model, g.x, g.dir, g.try = m, 0, 1, 1
+    local function Load()
+        local id = GOBLINS[g.try]
+        if not id then return end
+        if m.ClearModel then pcall(m.ClearModel, m) end
+        pcall(m.SetCreature, m, id)
+    end
+    local function Walk()
+        if m.SetAnimation then pcall(m.SetAnimation, m, WALK) end
+        if m.SetFacing then pcall(m.SetFacing, m, g.dir > 0 and math.pi / 2 or -math.pi / 2) end
+    end
+    m:SetScript("OnModelLoaded", Walk)
+    Load()
+    g:SetScript("OnShow", function()
+        -- nothing loaded with this NPC: try the next one
+        local fid = m.GetModelFileID and m:GetModelFileID()
+        if not fid and GOBLINS[g.try + 1] then g.try = g.try + 1; Load() end
+        Walk()
+    end)
+    g:SetScript("OnUpdate", function(self, el)
+        local w = (box:GetWidth() or 300) - GW - 8
+        self.x = self.x + self.dir * SPEED * (el or 0)
+        if self.x >= w then self.x, self.dir = w, -1; Walk()
+        elseif self.x <= 0 then self.x, self.dir = 0, 1; Walk() end
+        m:ClearAllPoints()
+        m:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 4 + self.x, 60)
+    end)
+    return g
+end
+
 local XAction, LayoutRow
 local function QualityColor(itemID)
     local q = Call("C_Item.GetItemQualityByID", itemID)
@@ -1396,6 +1457,19 @@ function F:Render()
     panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
     if not panel.budget:HasFocus() then
         panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
+    end
+    -- busy: only the goblin, the progress and Stop
+    local busy = F:Busy()
+    for _, b in ipairs({ panel.quick, panel.scan, panel.watch, panel.list }) do b:SetShown(not busy) end
+    for _, b in pairs(panel.tabs) do b:SetShown(not busy) end
+    panel.stop:SetShown(busy)
+    panel.goblin:SetShown(busy)
+    if busy then
+        panel.goblin.text:SetText(Status())
+        panel.empty:Hide()
+        panel.more:SetText("")
+        for i = 1, ROWS do rows[i]:Hide(); rowEntry[i] = nil end
+        return
     end
     for i = 1, ROWS do
         local row, e = rows[i], list[i + offset]
@@ -1637,6 +1711,14 @@ local function BuildPanel()
     panel.more = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     panel.more:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -4, -3)
     panel.more:SetJustifyH("RIGHT")
+    -- busy: a goblin walks back and forth in the list box
+    panel.stop = CreateFrame("Button", "MilkshaksonTraderAHStop", panel, "UIPanelButtonTemplate")
+    panel.stop:SetSize(PW - 20, 22)
+    panel.stop:SetPoint("TOPLEFT", 10, -30)
+    panel.stop:SetText(L.AH_STOP)
+    panel.stop:SetScript("OnClick", function() F:Stop() end)
+    panel.stop:Hide()
+    panel.goblin = F:Goblin(box)
     local RW = PW - 16 - 8
     for i = 1, ROWS do
         local row = CreateFrame("Frame", nil, box)
