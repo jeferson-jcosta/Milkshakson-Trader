@@ -1710,8 +1710,9 @@ function F:Render()
     for k, rb in pairs(panel.showRadio) do rb:SetChecked((k == "flips") == (settings.ahOnlyFlips and true or false)) end
     if filterable and settings.ahOnlyFlips and not busy then
         local only = {}
+        -- what you bought (to post) always stays, then the flips
         for _, e in ipairs(list) do
-            if e.r and e.kind ~= "hold" then only[#only + 1] = e end
+            if e.kind == "hold" or e.r then only[#only + 1] = e end
         end
         if #list > 0 then panel.empty:SetText(L.AH_ONLY_NONE) end   -- (else the tab's own empty text)
         list = only
