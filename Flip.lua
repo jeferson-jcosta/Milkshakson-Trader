@@ -1099,11 +1099,52 @@ local function AddFromCursor()
     end
 end
 
+-- Scroll bar for the paged lists (rows + offset): drag the thumb, click the
+-- track or use the wheel on it. Hidden when everything fits.
+local function PageBar(parent, onScroll)
+    local bar = CreateFrame("Slider", nil, parent)
+    bar:SetWidth(8)
+    bar:SetOrientation("VERTICAL")
+    bar:SetValueStep(1)
+    if bar.SetObeyStepOnDrag then bar:SetObeyStepOnDrag(true) end
+    local track = bar:CreateTexture(nil, "BACKGROUND")
+    track:SetAllPoints()
+    track:SetColorTexture(1, 1, 1, 0.06)
+    local thumb = bar:CreateTexture(nil, "OVERLAY")
+    thumb:SetColorTexture(0.75, 0.75, 0.75, 0.6)
+    thumb:SetSize(8, 30)
+    bar:SetThumbTexture(thumb)
+    bar.thumb = thumb
+    bar.offset = 0
+    bar:SetScript("OnValueChanged", function(self, v)
+        if self.sync then return end
+        onScroll(math.floor((v or 0) + 0.5))
+    end)
+    bar:EnableMouseWheel(true)
+    bar:SetScript("OnMouseWheel", function(self, d) onScroll(self.offset - d) end)
+    bar:SetScript("OnEnter", function() thumb:SetColorTexture(1, 0.82, 0, 0.8) end)
+    bar:SetScript("OnLeave", function() thumb:SetColorTexture(0.75, 0.75, 0.75, 0.6) end)
+    function bar:Update(total, visible, offset)
+        local max = math.max(0, total - visible)
+        self.offset = offset
+        if max <= 0 then self:Hide(); return end
+        self:Show()
+        self.sync = true
+        self:SetMinMaxValues(0, max)
+        self:SetValue(offset)
+        self.sync = false
+        thumb:SetHeight(math.max(16, math.floor((self:GetHeight() or 100) * visible / total)))
+    end
+    bar:Hide()
+    return bar
+end
+
 function F:RenderWatch()
     if not watchFrame or not watchFrame:IsShown() then return end
     local w = settings.ahWatch
     watchOffset = math.max(0, math.min(watchOffset, #w - W_ROWS))
     watchFrame.empty:SetShown(#w == 0)
+    watchFrame.bar:Update(#w, W_ROWS, watchOffset)
     for i = 1, W_ROWS do
         local row, id = watchFrame.rows[i], w[i + watchOffset]
         watchIds[i] = id
@@ -1217,6 +1258,9 @@ local function BuildWatch()
         row.del:SetScript("OnClick", function() if watchIds[i] then F:WatchRemove(watchIds[i]) end end)
         f.rows[i] = row
     end
+    f.bar = PageBar(f, function(v) watchOffset = v; F:RenderWatch() end)
+    f.bar:SetPoint("TOPLEFT", 250, -104)
+    f.bar:SetHeight(W_ROWS * W_ROW_H)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, d) watchOffset = watchOffset - d; F:RenderWatch() end)
     f:SetScript("OnShow", function() F:RenderWatch() end)
@@ -1509,6 +1553,7 @@ function F:Render()
         panel.empty:Hide()
         panel.more:SetText("")
         for i = 1, ROWS do rows[i]:Hide(); rowEntry[i] = nil end
+        panel.bar:Hide()
         return
     end
     for i = 1, ROWS do
@@ -1596,6 +1641,7 @@ function F:Render()
         end
     end
     panel.more:SetText(#list > ROWS and L.AH_ROWS:format(offset + 1, math.min(#list, offset + ROWS), #list) or "")
+    panel.bar:Update(#list, ROWS, offset)
 end
 
 -- Hover: the game's item tooltip plus the prices the addon knows.
@@ -1759,7 +1805,10 @@ local function BuildPanel()
     panel.stop:SetScript("OnClick", function() F:Stop() end)
     panel.stop:Hide()
     panel.goblin = F:Goblin(box)
-    local RW = PW - 16 - 8
+    local RW = PW - 16 - 8 - 12   -- (room for the scroll bar)
+    panel.bar = PageBar(box, function(v) offset = v; F:Render() end)
+    panel.bar:SetPoint("TOPRIGHT", box, "TOPRIGHT", -4, -5)
+    panel.bar:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -4, 5)
     for i = 1, ROWS do
         local row = CreateFrame("Frame", nil, box)
         row:SetSize(RW, ROW_H)
