@@ -18,7 +18,7 @@ local CHUNK = 500
 local TOP = 50
 local ROWS = 8
 local ROW_H = 42
-local PW, PH = 330, 532
+local PW, PH = 330, 548
 local TOP_Y = -156          -- first row
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
 local QUICK_MAX = 40        -- quick scan: items searched one by one
@@ -1263,6 +1263,70 @@ function F:SetTab(t)
 end
 function F:Tab() return panelTab end
 
+local XAction, LayoutRow
+local function QualityColor(itemID)
+    local q = Call("C_Item.GetItemQualityByID", itemID)
+    local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if c and c.r then return { c.r, c.g, c.b } end
+    return { 1, 0.82, 0 }
+end
+
+-- What the "x" of a row does (nil = no x).
+XAction = function(e)
+    if e.kind == "ignored" then return nil end
+    if e.kind == "hold" then return "hold" end
+    if panelTab == "list" then return "unwatch" end
+    if e.kind == "buy" then return "ignore" end
+    return nil
+end
+
+-- Right column from right to left: action button, + List / In list, x; the
+-- texts end before the leftmost one, so nothing is drawn over them.
+LayoutRow = function(row)
+    local x = -6
+    local function Place(f, w)
+        f:ClearAllPoints()
+        f:SetPoint("RIGHT", row, "RIGHT", x, 0)
+        x = x - w - 4
+    end
+    if row.btn:IsShown() then Place(row.btn, 70) end
+    if row.add:IsShown() or row.inList:IsShown() then Place(row.add, 56) end
+    if row.ign:IsShown() then Place(row.ign, 20) end
+    row.name:SetPoint("RIGHT", row, "RIGHT", x, 0)
+    row.line:SetPoint("RIGHT", row, "RIGHT", x, 0)
+end
+
+function F:XClick(owner, e)
+    local a = e and XAction(e)
+    if a == "ignore" then
+        F:Ignore(e.itemID)
+    elseif a == "unwatch" then
+        F:WatchRemove(e.itemID)
+        F:Render()
+    elseif a == "hold" then
+        if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(owner, function(_, root)
+                root:CreateTitle(ItemName(e.itemID))
+                root:CreateButton(L.AH_HOLD_DROP, function() F:HoldRemove(e.itemID) end)
+                root:CreateButton(L.AH_IGNORE_ITEM, function() F:HoldRemove(e.itemID, true); F:Ignore(e.itemID) end)
+            end)
+        else
+            F:HoldRemove(e.itemID)
+        end
+    end
+end
+
+-- Stop following something you bought (it leaves the panel; sale mails for it
+-- are no longer matched).
+function F:HoldRemove(id, quiet)
+    if not settings.ahHold[id] then return false end
+    settings.ahHold[id] = nil
+    if not quiet then Say(L.AH_HOLD_DROPPED:format(ItemName(id))) end
+    UpdateItem(id)
+    F:Render()
+    return true
+end
+
 function F:Render()
     if not panel or not panel:IsShown() then return end
     local list = Entries()
@@ -1292,16 +1356,18 @@ function F:Render()
         else
             row:Show()
             row.icon:SetTexture(Call("C_Item.GetItemIconByID", e.itemID) or 134400)
+            local qc = QualityColor(e.itemID)
+            row.iconBorder:SetColorTexture(qc[1], qc[2], qc[3], 0.9)
+            row.name:SetTextColor(qc[1], qc[2], qc[3])
             row.btn:Show()
             local showAdd = panelTab == "scan"   -- every row of the AH list, however it was found
             local watched = showAdd and F:IsWatched(e.itemID)
             row.add:SetShown(showAdd and not watched)
             row.inList:SetShown(showAdd and watched)
-            -- "x" (ignore) on AH suggestions only, not on what you already bought
-            local canIgnore = showAdd and e.kind == "buy"
-            row.ign:SetShown(canIgnore)
-            row.name:SetPoint("RIGHT", canIgnore and -162 or -136, 0)
-            row.line:SetPoint("RIGHT", canIgnore and -162 or -136, 0)
+            -- "x" on every row but the ignored ones: ignore (suggestion), remove /
+            -- ignore menu (bought), take out of the search list (My list tab)
+            row.xAction = XAction(e)
+            row.ign:SetShown(row.xAction ~= nil)
             if e.kind == "ignored" then
                 local nm = ItemName(e.itemID)
                 if nm:find("^item:") and NonEmpty(e.v.name) then nm = e.v.name end
@@ -1348,8 +1414,10 @@ function F:Render()
                 row.btn:SetText(L.AH_BUY)
                 row.btn:SetEnabled(not quote)
             end
+            LayoutRow(row)
         end
     end
+    panel.more:SetText(#list > ROWS and L.AH_ROWS:format(offset + 1, math.min(#list, offset + ROWS), #list) or "")
 end
 
 -- Hover: the game's item tooltip plus the prices the addon knows.
@@ -1473,32 +1541,67 @@ local function BuildPanel()
     panel.msg:SetPoint("RIGHT", -12, 0)
     panel.msg:SetJustifyH("LEFT")
     panel.msg:SetTextColor(1, 0.82, 0)
-    panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    panel.empty:SetPoint("TOPLEFT", 12, -164)
-    panel.empty:SetPoint("RIGHT", -12, 0)
+    -- the list: a bordered box with striped rows
+    local box = CreateFrame("Frame", "MilkshaksonTraderAHBox", panel, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", 8, TOP_Y + 6)
+    box:SetPoint("BOTTOMRIGHT", -8, 44)
+    if box.SetBackdrop then
+        box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+        box:SetBackdropColor(0.03, 0.03, 0.04, 0.85)
+        box:SetBackdropBorderColor(0.45, 0.45, 0.5, 0.9)
+    end
+    panel.box = box
+    panel.empty = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    panel.empty:SetPoint("TOPLEFT", 10, -10)
+    panel.empty:SetPoint("RIGHT", -10, 0)
     panel.empty:SetJustifyH("LEFT")
     panel.empty:SetText(L.AH_EMPTY)
+    panel.more = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    panel.more:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", -4, -3)
+    panel.more:SetJustifyH("RIGHT")
+    local RW = PW - 16 - 8
     for i = 1, ROWS do
-        local row = CreateFrame("Frame", nil, panel)
-        row:SetSize(PW - 20, ROW_H)
-        row:SetPoint("TOPLEFT", 10, TOP_Y - (i - 1) * ROW_H)
+        local row = CreateFrame("Frame", nil, box)
+        row:SetSize(RW, ROW_H)
+        row:SetPoint("TOPLEFT", box, "TOPLEFT", 4, -4 - (i - 1) * ROW_H)
         row:EnableMouse(true)
-        row:SetScript("OnEnter", function(self) F:RowTooltip(self, rowEntry[i]) end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.stripe = row:CreateTexture(nil, "BACKGROUND")
+        row.stripe:SetAllPoints()
+        row.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.035 or 0)
+        row.hl = row:CreateTexture(nil, "BORDER")
+        row.hl:SetAllPoints()
+        row.hl:SetColorTexture(1, 0.82, 0, 0.07)
+        row.hl:Hide()
+        row.sep = row:CreateTexture(nil, "BORDER")
+        row.sep:SetHeight(1)
+        row.sep:SetPoint("BOTTOMLEFT", 4, 0)
+        row.sep:SetPoint("BOTTOMRIGHT", -4, 0)
+        row.sep:SetColorTexture(1, 1, 1, 0.06)
+        row:SetScript("OnEnter", function(self) self.hl:Show(); F:RowTooltip(self, rowEntry[i]) end)
+        row:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
+        row.iconBorder = row:CreateTexture(nil, "ARTWORK", nil, 1)
+        row.iconBorder:SetSize(32, 32)
+        row.iconBorder:SetPoint("LEFT", 5, 0)
+        row.icon = row:CreateTexture(nil, "ARTWORK", nil, 2)
         row.icon:SetSize(30, 30)
-        row.icon:SetPoint("LEFT", 0, 0)
+        row.icon:SetPoint("CENTER", row.iconBorder, "CENTER")
+        row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 0)
+        row.name:SetPoint("TOPLEFT", row.iconBorder, "TOPRIGHT", 7, -1)
         row.name:SetPoint("RIGHT", -136, 0)
         row.name:SetJustifyH("LEFT")
+        if row.name.SetWordWrap then row.name:SetWordWrap(false) end
         row.line = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.line:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
         row.line:SetPoint("RIGHT", -136, 0)
         row.line:SetJustifyH("LEFT")
+        row.line:SetTextColor(0.85, 0.85, 0.85)
+        if row.line.SetMaxLines then row.line:SetMaxLines(2) end
         row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         row.btn:SetSize(70, 22)
-        row.btn:SetPoint("RIGHT", 0, 0)
+        row.btn:SetPoint("RIGHT", -6, 0)
         row.btn:SetScript("OnClick", function()
             local e = rowEntry[i]
             if not e then return end
@@ -1515,17 +1618,22 @@ local function BuildPanel()
             local e = rowEntry[i]
             if e then F:WatchAdd(e.itemID); F:Render() end
         end)
-        row.ign = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        row.ign:SetSize(22, 22)
+        -- "x": small red cross (ignore / remove, see XAction)
+        row.ign = CreateFrame("Button", nil, row)
+        row.ign:SetSize(20, 20)
         row.ign:SetPoint("RIGHT", row.add, "LEFT", -4, 0)
-        row.ign:SetText("x")
-        row.ign:SetScript("OnClick", function()
+        row.ign:SetNormalTexture("Interface\\Buttons\\UI-StopButton")
+        row.ign:SetHighlightTexture("Interface\\Buttons\\UI-StopButton", "ADD")
+        row.ign:GetNormalTexture():SetVertexColor(0.9, 0.3, 0.3)
+        row.ign:SetScript("OnClick", function(self)
             local e = rowEntry[i]
-            if e then GameTooltip:Hide(); F:Ignore(e.itemID) end
+            if e then GameTooltip:Hide(); F:XClick(self, e) end
         end)
         row.ign:SetScript("OnEnter", function(self)
+            local tip = ({ ignore = L.AH_IGNORE_TIP, unwatch = L.AH_UNWATCH_TIP, hold = L.AH_HOLD_TIP })[self:GetParent().xAction or ""]
+            if not tip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(L.AH_IGNORE_TIP, 1, 1, 1, 1, true)
+            GameTooltip:SetText(tip, 1, 1, 1, 1, true)
             GameTooltip:Show()
         end)
         row.ign:SetScript("OnLeave", function() GameTooltip:Hide() end)
