@@ -14,8 +14,8 @@ T.THEMES = {
         crest = "Interface\\Timer\\Alliance-Logo",
         -- flat blue buttons in place of the game's red art: bottom / top of the
         -- gradient, border; pressed and disabled are derived
-        -- Alliance banner blue: deep and strong (#1A4BB5 top -> #0A2466 bottom), gold edge
-        button = { bottom = { 0.04, 0.14, 0.40 }, top = { 0.10, 0.29, 0.71 }, edge = { 0.95, 0.78, 0.3 } },
+        -- buttons: the window's own dark blue with a blue border; lighter on hover
+        button = { fill = { 0.08, 0.10, 0.16 }, hover = { 0.14, 0.20, 0.34 }, edge = { 0.35, 0.55, 1 }, edgeHover = { 0.6, 0.78, 1 } },
     },
     horde = {
         bg = { 0.08, 0.05, 0.05, 0.94 }, border = { 0.9, 0.25, 0.15, 1 },
@@ -48,21 +48,25 @@ local function Fill(c)
     local bt = th.button
     local f, e = rawget(c, "themeFill"), rawget(c, "themeEdge")
     if not (f and e) then return end
-    if not bt then f:Hide(); e:Hide(); return end
-    f:Show(); e:Show()
-    local k = 1
-    if c.IsEnabled and not c:IsEnabled() then
-        f:SetColorTexture(0.25, 0.27, 0.32, 1)
-        e:SetColorTexture(0.4, 0.42, 0.48, 1)
+    local hl = c.GetHighlightTexture and c:GetHighlightTexture()
+    if not bt then
+        f:Hide(); e:Hide()
+        if hl then hl:SetAlpha(1) end
         return
     end
-    if rawget(c, "themeDown") then k = 0.7 end
-    local lo, hi = bt.bottom, bt.top
-    f:SetColorTexture(1, 1, 1, 1)
-    local ok = f.SetGradient and CreateColor and pcall(f.SetGradient, f, "VERTICAL",
-        CreateColor(lo[1] * k, lo[2] * k, lo[3] * k, 1), CreateColor(hi[1] * k, hi[2] * k, hi[3] * k, 1))
-    if not ok then f:SetColorTexture(hi[1] * k, hi[2] * k, hi[3] * k, 1) end
-    e:SetColorTexture(bt.edge[1], bt.edge[2], bt.edge[3], 1)
+    f:Show(); e:Show()
+    if hl then hl:SetAlpha(0) end   -- (our own hover instead of the game's glow)
+    if c.IsEnabled and not c:IsEnabled() then
+        f:SetColorTexture(bt.fill[1], bt.fill[2], bt.fill[3], 1)
+        e:SetColorTexture(0.3, 0.32, 0.38, 1)
+        return
+    end
+    local over = rawget(c, "themeOver")
+    local fc = over and bt.hover or bt.fill
+    local k = rawget(c, "themeDown") and 0.6 or 1
+    f:SetColorTexture(fc[1] * k, fc[2] * k, fc[3] * k, 1)
+    local ec = over and bt.edgeHover or bt.edge
+    e:SetColorTexture(ec[1], ec[2], ec[3], 1)
 end
 
 function T:SkinButton(c, th)
@@ -77,6 +81,8 @@ function T:SkinButton(c, th)
         if c.HookScript then
             c:HookScript("OnMouseDown", function(self) self.themeDown = true; Fill(self) end)
             c:HookScript("OnMouseUp", function(self) self.themeDown = nil; Fill(self) end)
+            c:HookScript("OnEnter", function(self) self.themeOver = true; Fill(self) end)
+            c:HookScript("OnLeave", function(self) self.themeOver = nil; self.themeDown = nil; Fill(self) end)
             c:HookScript("OnEnable", Fill)
             c:HookScript("OnDisable", Fill)
             c:HookScript("OnShow", Fill)
@@ -118,7 +124,8 @@ local function Paint(x)
             for _, c in ipairs({ f:GetChildren() }) do
                 if type(c) == "table" then
                     local l, m, r = rawget(c, "Left"), rawget(c, "Middle"), rawget(c, "Right")
-                    if l and m and r and not rawget(c, "LeftActive") and l.SetAlpha then
+                    local isButton = c.GetObjectType and c:GetObjectType() == "Button"
+                    if isButton and l and m and r and not rawget(c, "LeftActive") and l.SetAlpha then
                         T:SkinButton(c, th)
                     end
                     Walk(c, depth + 1)
