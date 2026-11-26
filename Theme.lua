@@ -14,9 +14,9 @@ T.THEMES = {
         crest = "Interface\\Timer\\Alliance-Logo",
         -- flat blue buttons in place of the game's red art: bottom / top of the
         -- gradient, border; pressed and disabled are derived
-        -- buttons: the list box's dark color with a blue border
+        -- buttons: the list box's dark color, no border
         -- (fill = exactly the list box color; user: "o azul escuro, tal qual o fundo")
-        button = { fill = { 0.025, 0.03, 0.045 }, hover = { 0.05, 0.065, 0.10 }, edge = { 0.35, 0.55, 1 }, edgeHover = { 0.6, 0.78, 1 } },
+        button = { fill = { 0.025, 0.03, 0.045 }, hover = { 0.05, 0.065, 0.10 } },   -- no border (user)
     },
     horde = {
         bg = { 0.08, 0.05, 0.05, 0.94 }, border = { 0.9, 0.25, 0.15, 1 },
@@ -59,7 +59,7 @@ local function Fill(c)
     if hl then hl:SetAlpha(0) end   -- (our own hover instead of the game's glow)
     if c.IsEnabled and not c:IsEnabled() then
         f:SetColorTexture(bt.fill[1], bt.fill[2], bt.fill[3], 1)
-        e:SetColorTexture(0.3, 0.32, 0.38, 1)
+        if bt.edge then e:SetColorTexture(0.3, 0.32, 0.38, 1) else e:Hide() end
         return
     end
     local over = rawget(c, "themeOver")
@@ -67,7 +67,7 @@ local function Fill(c)
     local k = rawget(c, "themeDown") and 0.6 or 1
     f:SetColorTexture(fc[1] * k, fc[2] * k, fc[3] * k, 1)
     local ec = over and bt.edgeHover or bt.edge
-    e:SetColorTexture(ec[1], ec[2], ec[3], 1)
+    if ec then e:SetColorTexture(ec[1], ec[2], ec[3], 1) else e:Hide() end
 end
 
 function T:SkinButton(c, th)
