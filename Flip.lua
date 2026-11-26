@@ -1417,8 +1417,15 @@ local function Entries()
             return a.score > b.score
         end)
         for _, m in ipairs(list) do
-            entries[#entries + 1] = { kind = "market", itemID = m.id, m = m, r = Evaluate(m.id) }
+            entries[#entries + 1] = { kind = "market", itemID = m.id, m = m, r = Evaluate(m.id), n = #entries }
         end
+        -- after a search: the ones you can flip now first (biggest profit on top),
+        -- then the rest in the order above
+        table.sort(entries, function(a, b)
+            if (a.r ~= nil) ~= (b.r ~= nil) then return a.r ~= nil end
+            if a.r then return a.r.profit > b.r.profit end
+            return a.n < b.n
+        end)
         return entries
     end
     if panelTab == "ignored" then
@@ -1433,12 +1440,18 @@ local function Entries()
             local h = settings.ahHold[id]
             if h then entries[#entries + 1] = { kind = "hold", itemID = id, h = h } end
         end
+        -- then the ones you can flip now (biggest profit first), then the rest
+        local buy, watch = {}, {}
         for _, id in ipairs(settings.ahWatch) do
             if not settings.ahHold[id] then
                 local r = Evaluate(id)
-                entries[#entries + 1] = { kind = r and "buy" or "watch", itemID = id, r = r }
+                if r then buy[#buy + 1] = { kind = "buy", itemID = id, r = r }
+                else watch[#watch + 1] = { kind = "watch", itemID = id } end
             end
         end
+        table.sort(buy, function(a, b) return a.r.profit > b.r.profit end)
+        for _, e in ipairs(buy) do entries[#entries + 1] = e end
+        for _, e in ipairs(watch) do entries[#entries + 1] = e end
         return entries
     end
     for _, r in ipairs(results) do
