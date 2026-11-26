@@ -1518,12 +1518,16 @@ function F:Render()
     -- selected tab: lit, gold text and a gold bar under it; the others dimmed
     for k, b in pairs(panel.tabs) do
         local on = k == panelTab
-        if on then b:LockHighlight() else b:UnlockHighlight() end
-        b.sel:SetShown(on)
-        b:SetAlpha(on and 1 or 0.65)
-        local fs = b.GetFontString and b:GetFontString()
-        if fs then
-            if on then fs:SetTextColor(1, 0.82, 0) else fs:SetTextColor(0.75, 0.75, 0.75) end
+        if rawget(b, "real") then
+            pcall(on and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, b)
+        else
+            if on then b:LockHighlight() else b:UnlockHighlight() end
+            b.sel:SetShown(on)
+            b:SetAlpha(on and 1 or 0.65)
+            local fs = b.GetFontString and b:GetFontString()
+            if fs then
+                if on then fs:SetTextColor(1, 0.82, 0) else fs:SetTextColor(0.75, 0.75, 0.75) end
+            end
         end
     end
     offset = math.max(0, math.min(offset, #list - ROWS))
@@ -1546,6 +1550,7 @@ function F:Render()
     local nIgn = 0
     for _ in pairs(settings.ahIgnore) do nIgn = nIgn + 1 end
     panel.tabs.ignored:SetText(nIgn > 0 and L.AH_TAB_IGNORED_N:format(nIgn) or L.AH_TAB_IGNORED)
+    if rawget(panel.tabs.ignored, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, panel.tabs.ignored, 0, panel.tabW) end
     panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
     if not panel.budget:HasFocus() then
         panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
@@ -1768,11 +1773,25 @@ local function BuildPanel()
     panel.budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.tabs = {}
     local TAB_W = math.floor((PW - 20 - 12) / 4)
+    panel.tabW = TAB_W
+    -- real tabs (the game's top tab template) sitting on the list box; plain
+    -- buttons with a gold bar if this client has no such template
     local function Tab(key, label, x)
-        local b = CreateFrame("Button", "MilkshaksonTraderAHTab" .. key, panel, "UIPanelButtonTemplate")
-        b:SetSize(TAB_W, 22)
-        b:SetPoint("TOPLEFT", x, -128)
+        local name = "MilkshaksonTraderAHTab" .. key
+        local tpl = PanelTemplates_SelectTab and C_XMLUtil and C_XMLUtil.GetTemplateInfo
+            and C_XMLUtil.GetTemplateInfo("PanelTopTabButtonTemplate")
+        local b = tpl and CreateFrame("Button", name, panel, "PanelTopTabButtonTemplate")
+        local real = b and rawget(b, "LeftActive") ~= nil
+        if not real then
+            b = b or CreateFrame("Button", name, panel, "UIPanelButtonTemplate")
+            b:SetSize(TAB_W, 22)
+            b:SetPoint("TOPLEFT", x, -128)
+        else
+            b:SetPoint("BOTTOMLEFT", panel, "TOPLEFT", x, TOP_Y + 4)   -- on the box's top border
+            b.real = true
+        end
         b:SetText(label)
+        if rawget(b, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 0, TAB_W) end
         b:SetScript("OnClick", function() F:SetTab(key) end)
         b.sel = b:CreateTexture(nil, "OVERLAY")
         b.sel:SetColorTexture(1, 0.82, 0, 1)
