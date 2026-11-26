@@ -14,7 +14,8 @@ T.THEMES = {
         crest = "Interface\\Timer\\Alliance-Logo",
         -- flat blue buttons in place of the game's red art: bottom / top of the
         -- gradient, border; pressed and disabled are derived
-        button = { bottom = { 0.06, 0.24, 0.70 }, top = { 0.16, 0.42, 0.98 }, edge = { 0.95, 0.78, 0.3 } },
+        -- Alliance banner blue: deep and strong (#1A4BB5 top -> #0A2466 bottom), gold edge
+        button = { bottom = { 0.04, 0.14, 0.40 }, top = { 0.10, 0.29, 0.71 }, edge = { 0.95, 0.78, 0.3 } },
     },
     horde = {
         bg = { 0.08, 0.05, 0.05, 0.94 }, border = { 0.9, 0.25, 0.15, 1 },
