@@ -10,7 +10,8 @@ T.THEMES = {
         bg = { 0.03, 0.06, 0.14, 0.92 }, border = { 0.35, 0.55, 1, 1 },
         title = { 0.6, 0.8, 1 }, accent = { 0.4, 0.65, 1 }, list = { 0.02, 0.04, 0.10, 0.88 },
         crest = "Interface\\Timer\\Alliance-Logo",
-        button = { 0.45, 0.65, 1 },   -- the game's red buttons, greyed and tinted blue
+        button = { 0.6, 0.8, 1 },          -- the game's red buttons, greyed and tinted blue...
+        buttonGlow = { 0.02, 0.22, 0.75 }, -- ...plus this blue added on top (ADD), so it is a strong blue
     },
     horde = {
         bg = { 0.13, 0.03, 0.02, 0.92 }, border = { 0.9, 0.25, 0.15, 1 },
@@ -75,6 +76,22 @@ local function Paint(x)
                             else
                                 t:SetDesaturated(false)
                                 t:SetVertexColor(1, 1, 1)
+                            end
+                        end
+                        local glow = rawget(c, "themeGlow")
+                        if th.buttonGlow and not glow and c.CreateTexture then
+                            glow = c:CreateTexture(nil, "BORDER")
+                            glow:SetPoint("TOPLEFT", 3, -3)
+                            glow:SetPoint("BOTTOMRIGHT", -3, 4)
+                            if glow.SetBlendMode then glow:SetBlendMode("ADD") end
+                            c.themeGlow = glow
+                        end
+                        if glow then
+                            if th.buttonGlow then
+                                glow:SetColorTexture(th.buttonGlow[1], th.buttonGlow[2], th.buttonGlow[3], 1)
+                                glow:Show()
+                            else
+                                glow:Hide()
                             end
                         end
                     end
