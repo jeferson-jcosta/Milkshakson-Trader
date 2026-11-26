@@ -1705,14 +1705,15 @@ function F:Render()
     panel.stop:SetShown(busy)
     panel.goblin:SetShown(busy)
     local shown = ROWS
-    local filterable = panelTab == "market" or panelTab == "list"
+    local filterable = panelTab == "market" or panelTab == "list" or panelTab == "scan"
     panel.show:SetShown(filterable and not busy)
     for k, rb in pairs(panel.showRadio) do rb:SetChecked((k == "flips") == (settings.ahOnlyFlips and true or false)) end
     if filterable and settings.ahOnlyFlips and not busy then
         local only = {}
-        -- what you bought (to post) always stays, then the flips
+        -- My list: what you bought (to post) stays, then the flips;
+        -- Whole AH / Popular: only the flips
         for _, e in ipairs(list) do
-            if e.kind == "hold" or e.r then only[#only + 1] = e end
+            if e.r or (e.kind == "hold" and panelTab == "list") then only[#only + 1] = e end
         end
         if #list > 0 then panel.empty:SetText(L.AH_ONLY_NONE) end   -- (else the tab's own empty text)
         list = only
