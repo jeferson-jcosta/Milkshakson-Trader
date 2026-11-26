@@ -35,6 +35,8 @@ function ns:BuildOptions(db)
         function(v) db.ahMinPct = v; ns.Flip:Reevaluate() end)
     UI:Slider(p, L.CFG_AH_PROFIT, 0, 100, 1, "%ds", function() return math.floor((db.ahMinProfit or 0) / 100) end,
         function(v) db.ahMinProfit = v * 100; ns.Flip:Reevaluate() end)
+    UI:Slider(p, L.CFG_AH_UNIT, 0, 500, 1, "%dc", function() return db.ahMinUnit or 0 end,
+        function(v) db.ahMinUnit = v; ns.Flip:Reevaluate() end, L.CFG_AH_UNIT_TIP)
     UI:Slider(p, L.CFG_AH_DURATION, 1, 3, 1, "%d", function() return db.ahDuration end,
         function(v) db.ahDuration = v; ns.Flip:Reevaluate() end, L.CFG_AH_DURATION_TIP)
     UI:Buttons(p, {

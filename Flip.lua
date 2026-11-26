@@ -31,6 +31,7 @@ F.DEFAULTS = {
     ahCut = 5,            -- % taken from a sale until learned from a sale mail
     ahMinProfit = 100,    -- copper
     ahMinPct = 10,        -- % of the money spent
+    ahMinUnit = 0,        -- copper of profit per item bought (0 = off)
     ahDuration = 1,       -- 1/2/3 = shortest/middle/longest
     ahMaxSpend = 0,       -- copper, 0 = all the gold on the character ("Spend now" box)
     ahLastScan = 0,
@@ -132,6 +133,7 @@ function F.Analyze(ladder, o)
                 local dep = o.deposit and o.deposit(q) or 0
                 local profit = net - cost - dep
                 if profit >= (o.minProfit or 0) and profit * 100 >= (o.minPct or 0) * cost
+                    and profit >= (o.minUnit or 0) * q
                     and (not best or profit > best.profit) then
                     best = { qty = q, cost = cost, maxPrice = t.price, tiers = k, resale = resale,
                         net = net, deposit = dep, profit = profit, pct = cost > 0 and profit * 100 / cost or 0 }
@@ -161,7 +163,7 @@ local function MaxSpend()
 end
 
 local function Options(itemID)
-    return { cut = F:Cut(), minProfit = settings.ahMinProfit, minPct = settings.ahMinPct,
+    return { cut = F:Cut(), minProfit = settings.ahMinProfit, minPct = settings.ahMinPct, minUnit = settings.ahMinUnit,
         maxSpend = MaxSpend(), deposit = DepositFn(itemID) }
 end
 
@@ -548,7 +550,7 @@ local function AskBuy(unit, total)
     q.unit, q.total = unit, total
     local r = q.r
     local profit = ProfitAt(q.qty, r.resale, total, q.itemID)
-    if profit <= 0 or profit < (settings.ahMinProfit or 0) then
+    if profit <= 0 or profit < (settings.ahMinProfit or 0) or profit < (settings.ahMinUnit or 0) * q.qty then
         Call("C_AuctionHouse.CancelCommoditiesPurchase")
         quote = nil
         Say(L.AH_BUY_NOPROFIT:format(ItemName(q.itemID), Money(total), Money(r.cost), Money(r.resale), Signed(profit)))

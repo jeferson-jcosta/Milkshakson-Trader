@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- New filter: **minimum profit per item** (Options, in copper; 0 = off). A buy is only suggested (and only confirmed at the quoted price) when every item gives at least that much profit after the AH cut and deposit.
 - Purchase confirmation redone: solid window with a title, the item (icon, name in its quality color, quantity), a table with Total (and price each), Planned resale and Profit (green), the "price went up" warning in red, and Buy / Cancel buttons.
 - **Alliance / Horde theme** for every Trader window: blue or red background and border, title and highlight colors, buttons (Alliance: the window's dark blue with a blue border instead of the game's red ones; lighter on hover, darker when pressed, grey border when disabled; text boxes keep the game's look), and the faction crest faint in the background. Options > Appearance: My faction (default), Alliance or Horde.
 - **Options gear** at the top of the AH panel and of the search list window.
