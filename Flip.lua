@@ -1660,7 +1660,10 @@ function F:Render()
     for _ in pairs(settings.ahIgnore) do nIgn = nIgn + 1 end
     panel.tabs.ignored:SetText(nIgn > 0 and L.AH_TAB_IGNORED_N:format(nIgn) or L.AH_TAB_IGNORED)
     if rawget(panel.tabs.ignored, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, panel.tabs.ignored, 0, panel.tabW) end
-    panel.gold:SetText(L.AH_GOLD:format(Money(Call("GetMoney") or 0)))
+    panel.gold:SetText(Money(Call("GetMoney") or 0))
+    if not panel.unit:HasFocus() then
+        panel.unit:SetText((settings.ahMinUnit or 0) > 0 and PlainMoney(settings.ahMinUnit) or "")
+    end
     if not panel.budget:HasFocus() then
         panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
     end
@@ -1860,10 +1863,12 @@ local function BuildPanel()
     panel.status:SetPoint("TOPLEFT", 12, -84)
     panel.status:SetPoint("RIGHT", -12, 0)
     panel.status:SetJustifyH("LEFT")
+    -- gold in the title bar, next to the gear
     panel.gold = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.gold:SetPoint("TOPLEFT", 12, -108)
+    panel.gold:SetPoint("RIGHT", panel.gear, "LEFT", -8, 0)
+    -- your limits: money per buy and profit per item (typed like "50s", "1g 20s", "5c")
     local spend = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    spend:SetPoint("TOPLEFT", 150, -108)
+    spend:SetPoint("TOPLEFT", 12, -108)
     spend:SetText(L.AH_SPEND)
     panel.budget = CreateFrame("EditBox", "MilkshaksonTraderAHBudget", panel, "InputBoxTemplate")
     panel.budget:SetSize(80, 18)
@@ -1884,6 +1889,28 @@ local function BuildPanel()
         GameTooltip:Show()
     end)
     panel.budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    panel.unit = CreateFrame("EditBox", "MilkshaksonTraderAHUnit", panel, "InputBoxTemplate")
+    panel.unit:SetSize(60, 18)
+    panel.unit:SetPoint("TOPRIGHT", -14, -105)
+    panel.unit:SetAutoFocus(false)
+    local unitLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    unitLabel:SetPoint("RIGHT", panel.unit, "LEFT", -8, 0)
+    unitLabel:SetText(L.AH_UNIT)
+    local function SetUnit(self)
+        settings.ahMinUnit = math.max(0, ParseMoney(self:GetText()) or 0)
+        F:Reevaluate()
+    end
+    panel.unit:SetScript("OnEnterPressed", function(self) SetUnit(self); self:ClearFocus() end)
+    panel.unit:SetScript("OnEditFocusLost", function(self)
+        if (ParseMoney(self:GetText()) or 0) ~= (settings.ahMinUnit or 0) then SetUnit(self) end
+    end)
+    panel.unit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    panel.unit:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L.AH_UNIT_TIP, 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    panel.unit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.tabs = {}
     local TAB_W = math.floor((PW - 20 - 12) / 4)
     panel.tabW = TAB_W
