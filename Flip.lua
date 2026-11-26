@@ -17,6 +17,7 @@ local SCAN_COOLDOWN = 15 * 60
 local CHUNK = 500
 local TOP = 50
 local ROWS = 8
+local GearButton
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
 local PW, PH = 380, 548
@@ -824,6 +825,7 @@ function F:Confirm(text, price, onOK, onCancel)
                 insets = { left = 3, right = 3, top = 3, bottom = 3 } })
             confirm:SetBackdropColor(0, 0, 0, 0.95)
         end
+        if ns.Theme then ns.Theme:Skin(confirm, "window", 110) end
         confirm.text = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         confirm.text:SetPoint("TOPLEFT", 14, -14)
         confirm.text:SetPoint("TOPRIGHT", -14, -14)
@@ -1099,6 +1101,22 @@ local function AddFromCursor()
     end
 end
 
+-- Gear in a window's title bar: the Trader options.
+GearButton = function(parent)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(20, 20)
+    b:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b:SetScript("OnClick", function() if ns.OpenOptions then ns:OpenOptions() end end)
+    b:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L.AH_OPTIONS_TIP)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+end
+
 -- Scroll bar for the paged lists (rows + offset): drag the thumb, click the
 -- track or use the wheel on it. Hidden when everything fits.
 local function PageBar(parent, onScroll)
@@ -1170,6 +1188,7 @@ local function BuildWatch()
             insets = { left = 3, right = 3, top = 3, bottom = 3 } })
         f:SetBackdropColor(0, 0, 0, 0.92)
     end
+    if ns.Theme then ns.Theme:Skin(f, "window", 180) end
     f:EnableMouse(true)
     f:SetMovable(true)
     f:RegisterForDrag("LeftButton")
@@ -1181,8 +1200,10 @@ local function BuildWatch()
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_WATCH_TITLE)
+    if ns.Theme then ns.Theme:Skin(title, "title") end
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 0, 0)
+    GearButton(f):SetPoint("RIGHT", close, "LEFT", 0, 0)
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hint:SetPoint("TOPLEFT", 12, -30)
     hint:SetPoint("RIGHT", -12, 0)
@@ -1213,6 +1234,7 @@ local function BuildWatch()
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
             insets = { left = 2, right = 2, top = 2, bottom = 2 } })
         f.sugBox:SetBackdropColor(0.05, 0.05, 0.05, 1)
+        if ns.Theme then ns.Theme:Skin(f.sugBox, "box") end
     end
     f.sugBox:Hide()
     f.sug = {}
@@ -1712,10 +1734,14 @@ local function BuildPanel()
             insets = { left = 3, right = 3, top = 3, bottom = 3 } })
         panel:SetBackdropColor(0, 0, 0, 0.88)
     end
+    if ns.Theme then ns.Theme:Skin(panel, "window", 240) end
     panel:EnableMouse(true)
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
+    if ns.Theme then ns.Theme:Skin(title, "title") end
+    panel.gear = GearButton(panel)
+    panel.gear:SetPoint("TOPRIGHT", -8, -7)
     panel.quick = CreateFrame("Button", "MilkshaksonTraderAHQuick", panel, "UIPanelButtonTemplate")
     panel.quick:SetSize((PW - 26) / 2, 22)
     panel.quick:SetPoint("TOPLEFT", 10, -30)
@@ -1795,6 +1821,7 @@ local function BuildPanel()
         b:SetScript("OnClick", function() F:SetTab(key) end)
         b.sel = b:CreateTexture(nil, "OVERLAY")
         b.sel:SetColorTexture(1, 0.82, 0, 1)
+        if ns.Theme then ns.Theme:Skin(b.sel, "accent", 1) end
         b.sel:SetHeight(3)
         b.sel:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 3, 1)
         b.sel:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", -3, 1)
@@ -1819,6 +1846,7 @@ local function BuildPanel()
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
             insets = { left = 2, right = 2, top = 2, bottom = 2 } })
         box:SetBackdropColor(0.03, 0.03, 0.04, 0.85)
+        if ns.Theme then ns.Theme:Skin(box, "box") end
         box:SetBackdropBorderColor(0.45, 0.45, 0.5, 0.9)
     end
     panel.box = box
@@ -1853,6 +1881,7 @@ local function BuildPanel()
         row.hl = row:CreateTexture(nil, "BORDER")
         row.hl:SetAllPoints()
         row.hl:SetColorTexture(1, 0.82, 0, 0.07)
+        if ns.Theme then ns.Theme:Skin(row.hl, "accent", 0.12) end
         row.hl:Hide()
         row.sep = row:CreateTexture(nil, "BORDER")
         row.sep:SetHeight(1)

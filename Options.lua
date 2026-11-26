@@ -9,6 +9,11 @@ function ns:BuildOptions(db)
 
     local p = UI:NewPanel("Trader", L.CFG_DESC)
 
+    UI:Section(p, L.CFG_LOOK)
+    UI:Note(p, L.CFG_THEME)
+    UI:Radio(p, { { "auto", L.CFG_THEME_AUTO }, { "alliance", L.CFG_THEME_ALLIANCE }, { "horde", L.CFG_THEME_HORDE } },
+        function() return db.theme or "auto" end, function(v) db.theme = v; ns.Theme:Apply() end)
+
     UI:Section(p, L.CFG_HISTORY)
     UI:Check(p, L.CFG_CHAT, nil, function() return db.chat end, function(v) db.chat = v end)
     UI:Check(p, L.CFG_TOOLTIP, nil, function() return db.tooltip end, function(v) db.tooltip = v end)

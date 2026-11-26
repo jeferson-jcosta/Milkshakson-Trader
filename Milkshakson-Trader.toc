@@ -19,6 +19,7 @@ Locales\enUS.lua
 Locales\ptBR.lua
 
 Store.lua
+Theme.lua
 Capture.lua
 Auction.lua
 Trader.lua
