@@ -10,8 +10,9 @@ T.THEMES = {
         bg = { 0.03, 0.06, 0.14, 0.92 }, border = { 0.35, 0.55, 1, 1 },
         title = { 0.6, 0.8, 1 }, accent = { 0.4, 0.65, 1 }, list = { 0.02, 0.04, 0.10, 0.88 },
         crest = "Interface\\Timer\\Alliance-Logo",
-        button = { 0.6, 0.8, 1 },          -- the game's red buttons, greyed and tinted blue...
-        buttonGlow = { 0.02, 0.22, 0.75 }, -- ...plus this blue added on top (ADD), so it is a strong blue
+        -- flat blue buttons in place of the game's red art: bottom / top of the
+        -- gradient, border; pressed and disabled are derived
+        button = { bottom = { 0.06, 0.24, 0.70 }, top = { 0.16, 0.42, 0.98 }, edge = { 0.55, 0.75, 1 } },
     },
     horde = {
         bg = { 0.13, 0.03, 0.02, 0.92 }, border = { 0.9, 0.25, 0.15, 1 },
@@ -36,6 +37,52 @@ function T:Key()
 end
 
 function T:Get() return T.THEMES[T:Key()] end
+
+-- A game button (UIPanelButtonTemplate) in the theme: its red art hidden and a
+-- flat gradient + border drawn instead (Alliance), or the original art (Horde).
+local function Fill(c)
+    local th = T:Get()
+    local bt = th.button
+    local f, e = rawget(c, "themeFill"), rawget(c, "themeEdge")
+    if not (f and e) then return end
+    if not bt then f:Hide(); e:Hide(); return end
+    f:Show(); e:Show()
+    local k = 1
+    if c.IsEnabled and not c:IsEnabled() then
+        f:SetColorTexture(0.25, 0.27, 0.32, 1)
+        e:SetColorTexture(0.4, 0.42, 0.48, 1)
+        return
+    end
+    if rawget(c, "themeDown") then k = 0.7 end
+    local lo, hi = bt.bottom, bt.top
+    f:SetColorTexture(1, 1, 1, 1)
+    local ok = f.SetGradient and CreateColor and pcall(f.SetGradient, f, "VERTICAL",
+        CreateColor(lo[1] * k, lo[2] * k, lo[3] * k, 1), CreateColor(hi[1] * k, hi[2] * k, hi[3] * k, 1))
+    if not ok then f:SetColorTexture(hi[1] * k, hi[2] * k, hi[3] * k, 1) end
+    e:SetColorTexture(bt.edge[1], bt.edge[2], bt.edge[3], 1)
+end
+
+function T:SkinButton(c, th)
+    th = th or T:Get()
+    if not rawget(c, "themeFill") then
+        c.themeEdge = c:CreateTexture(nil, "BACKGROUND", nil, 6)
+        c.themeEdge:SetPoint("TOPLEFT", 1, -1)
+        c.themeEdge:SetPoint("BOTTOMRIGHT", -1, 1)
+        c.themeFill = c:CreateTexture(nil, "BACKGROUND", nil, 7)
+        c.themeFill:SetPoint("TOPLEFT", 2, -2)
+        c.themeFill:SetPoint("BOTTOMRIGHT", -2, 2)
+        if c.HookScript then
+            c:HookScript("OnMouseDown", function(self) self.themeDown = true; Fill(self) end)
+            c:HookScript("OnMouseUp", function(self) self.themeDown = nil; Fill(self) end)
+            c:HookScript("OnEnable", Fill)
+            c:HookScript("OnDisable", Fill)
+            c:HookScript("OnShow", Fill)
+        end
+    end
+    local a = th.button and 0 or 1
+    for _, t in ipairs({ c.Left, c.Middle, c.Right }) do t:SetAlpha(a) end
+    Fill(c)
+end
 
 local function Paint(x)
     local th, o, kind = T:Get(), x.obj, x.kind
@@ -68,32 +115,8 @@ local function Paint(x)
             for _, c in ipairs({ f:GetChildren() }) do
                 if type(c) == "table" then
                     local l, m, r = rawget(c, "Left"), rawget(c, "Middle"), rawget(c, "Right")
-                    if l and m and r and not rawget(c, "LeftActive") and l.SetDesaturated then
-                        for _, t in ipairs({ l, m, r }) do
-                            if th.button then
-                                t:SetDesaturated(true)
-                                t:SetVertexColor(th.button[1], th.button[2], th.button[3])
-                            else
-                                t:SetDesaturated(false)
-                                t:SetVertexColor(1, 1, 1)
-                            end
-                        end
-                        local glow = rawget(c, "themeGlow")
-                        if th.buttonGlow and not glow and c.CreateTexture then
-                            glow = c:CreateTexture(nil, "BORDER")
-                            glow:SetPoint("TOPLEFT", 3, -3)
-                            glow:SetPoint("BOTTOMRIGHT", -3, 4)
-                            if glow.SetBlendMode then glow:SetBlendMode("ADD") end
-                            c.themeGlow = glow
-                        end
-                        if glow then
-                            if th.buttonGlow then
-                                glow:SetColorTexture(th.buttonGlow[1], th.buttonGlow[2], th.buttonGlow[3], 1)
-                                glow:Show()
-                            else
-                                glow:Hide()
-                            end
-                        end
+                    if l and m and r and not rawget(c, "LeftActive") and l.SetAlpha then
+                        T:SkinButton(c, th)
                     end
                     Walk(c, depth + 1)
                 end
