@@ -132,7 +132,7 @@ function ns:ShowExport()
         local f = CreateFrame("Frame", "MilkshaksonTraderExport", UIParent, "BackdropTemplate")
         f:SetSize(600, 360)
         f:SetPoint("CENTER")
-        f:SetFrameStrata("DIALOG")
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
         if f.SetBackdrop then
             f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
                 edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
@@ -351,6 +351,10 @@ end
 
 function ns:Toggle(show)
     if show == nil then show = not frame:IsShown() end
+    -- Above the Settings window when opened from Options (it is HIGH strata).
+    local onTop = SettingsPanel and SettingsPanel:IsShown()
+    frame:SetFrameStrata(onTop and "DIALOG" or "MEDIUM")
+    if show then frame:Raise() end
     if show then frame:Show(); Refresh() else frame:Hide() end
 end
 

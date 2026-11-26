@@ -775,7 +775,7 @@ function F:Confirm(text, price, onOK, onCancel)
         confirm = CreateFrame("Frame", "MilkshaksonTraderConfirm", UIParent, "BackdropTemplate")
         confirm:SetSize(340, 150)
         confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-        confirm:SetFrameStrata("DIALOG")
+        confirm:SetFrameStrata("FULLSCREEN_DIALOG")
         confirm:EnableMouse(true)
         if confirm.SetBackdrop then
             confirm:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -1158,6 +1158,9 @@ function F:ToggleWatchFrame(show)
             watchFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
         end
     end
+    -- Above the Settings window when opened from Options (it is HIGH strata).
+    watchFrame:SetFrameStrata(SettingsPanel and SettingsPanel:IsShown() and "DIALOG" or "HIGH")
+    if show then watchFrame:Raise() end
     watchFrame:SetShown(show)
     F:RenderWatch()
 end
@@ -1468,6 +1471,8 @@ function F:Toggle(show)
     if not panel then BuildPanel() end
     if show == nil then show = not panel:IsShown() end
     if show then Anchor() end
+    if SettingsPanel and SettingsPanel:IsShown() then panel:SetFrameStrata("DIALOG") end
+    if show then panel:Raise() end
     panel:SetShown(show)
     F:Render()
 end
