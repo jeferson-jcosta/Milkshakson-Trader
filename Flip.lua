@@ -20,7 +20,7 @@ local ROWS = 8
 local GearButton, QualityColor
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
-local PW, PH = 430, 548
+local PW, PH = 480, 548
 local TOP_Y = -156          -- first row
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
 local QUICK_MAX = 40        -- quick scan: items searched one by one
@@ -1419,12 +1419,32 @@ end
 ---------------------------------------------------------------------------
 -- Panel beside the Auction House.
 ---------------------------------------------------------------------------
+-- Bought to resell: in the bags (ready to post) first, then in the mailbox,
+-- then already posted; newest first in each group.
+local function HoldStage(id, h)
+    if BagCount(id) > 0 then return 1 end
+    local left = h.qty - (h.posted or 0) - (h.sold or 0)
+    if (h.posted or 0) > 0 and left <= 0 then return 3 end
+    return 2
+end
+function F:ToPost()
+    local n = 0
+    for id, h in pairs(settings.ahHold) do if HoldStage(id, h) == 1 then n = n + 1 end end
+    return n
+end
+
 local function Entries()
     wipe(entries)
-    for id, h in pairs(settings.ahHold) do
-        entries[#entries + 1] = { kind = "hold", itemID = id, h = h }
+    if panelTab == "post" then
+        for id, h in pairs(settings.ahHold) do
+            entries[#entries + 1] = { kind = "hold", itemID = id, h = h, stage = HoldStage(id, h) }
+        end
+        table.sort(entries, function(a, b)
+            if a.stage ~= b.stage then return a.stage < b.stage end
+            return (a.h.time or 0) > (b.h.time or 0)
+        end)
+        return entries
     end
-    table.sort(entries, function(a, b) return (a.h.time or 0) > (b.h.time or 0) end)
     if panelTab == "market" then
         wipe(entries)
         local rank = ns.Market and ns.Market:Rank() or {}
@@ -1701,7 +1721,7 @@ function F:Render()
     local mktReady = ns.Market and ns.Market:Ready()
     panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or panelTab == "ignored" and L.AH_IGNORE_EMPTY
         or panelTab == "market" and (mktReady and L.AH_MKT_EMPTY or L.AH_MKT_NEED)
-        or panelTab == "vendor" and L.VD_EMPTY or L.AH_EMPTY)
+        or panelTab == "vendor" and L.VD_EMPTY or panelTab == "post" and L.AH_POST_EMPTY or L.AH_EMPTY)
     if panelTab == "market" then
         panel.watch:SetText(L.AH_MKT_SEARCH)
         panel.watch:SetEnabled(mktReady and not searching and not quick and true or false)
@@ -1715,6 +1735,9 @@ function F:Render()
     local nIgn = 0
     for _ in pairs(settings.ahIgnore) do nIgn = nIgn + 1 end
     panel.tabs.ignored:SetText(nIgn > 0 and L.AH_TAB_IGNORED_N:format(nIgn) or L.AH_TAB_IGNORED)
+    local nPost = F:ToPost()
+    panel.tabs.post:SetText(nPost > 0 and L.AH_TAB_POST_N:format(nPost) or L.AH_TAB_POST)
+    if rawget(panel.tabs.post, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, panel.tabs.post, 0, panel.tabW) end
     if rawget(panel.tabs.ignored, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, panel.tabs.ignored, 0, panel.tabW) end
     panel.gold:SetText(Money(Call("GetMoney") or 0))
     if not panel.unit:HasFocus() then
@@ -1996,7 +2019,7 @@ local function BuildPanel()
     end)
     panel.unit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.tabs = {}
-    local TAB_W = math.floor((PW - 20 - 16) / 5)
+    local TAB_W = math.floor((PW - 20 - 20) / 6)
     panel.tabW = TAB_W
     -- real tabs (the game's top tab template) sitting on the list box; plain
     -- buttons with a gold bar if this client has no such template
@@ -2030,7 +2053,8 @@ local function BuildPanel()
     Tab("market", L.AH_TAB_MARKET, 10 + (TAB_W + 4))
     Tab("vendor", L.AH_TAB_VENDOR, 10 + (TAB_W + 4) * 2)
     Tab("list", L.AH_TAB_LIST, 10 + (TAB_W + 4) * 3)
-    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 4)
+    Tab("post", L.AH_TAB_POST, 10 + (TAB_W + 4) * 4)
+    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 5)
     panel.msg = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.msg:SetPoint("BOTTOMLEFT", 12, 10)
     panel.msg:SetPoint("RIGHT", -12, 0)
@@ -2202,6 +2226,8 @@ function F:OnEvent(event, ...)
     if not settings then return end
     if ns.Vendor and ns.Vendor:OnEvent(event, ...) then return end
     if event == "AUCTION_HOUSE_SHOW" then
+        -- something bought is in the bags: open on the Post tab
+        if F:ToPost() > 0 then panelTab = "post"; offset = 0 end
         if settings.ahPanel then F:Toggle(true) end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         if panel then panel:Hide() end
