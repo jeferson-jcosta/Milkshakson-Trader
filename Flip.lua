@@ -65,8 +65,9 @@ local watchFrame
 -- Messages go to the chat AND to the bottom line of the AH panel: with a chat
 -- replacement (e.g. Milkshakson-Phone) the game's chat window is hidden.
 local panel
-local function Say(msg)
-    if ns.Say then ns.Say(msg) else print(PREFIX .. msg) end
+local function Say(msg, ah)
+    if ah and ns.AuctionSay then ns.AuctionSay(msg)
+    elseif ns.Say then ns.Say(msg) else print(PREFIX .. msg) end
     if panel and panel.msg then
         panel.msg:SetText(msg)
         panel.msgAt = GetTime()
@@ -609,7 +610,7 @@ local function Bought()
     local h = settings.ahHold[q.itemID] or { qty = 0, cost = 0, name = ItemName(q.itemID) }
     h.qty, h.cost, h.resale, h.time = h.qty + q.qty, h.cost + (q.total or r.cost), r.resale, time()
     settings.ahHold[q.itemID] = h
-    Say(L.AH_BOUGHT:format(q.qty, r.name, Money(q.total or r.cost)))
+    Say(L.AH_BOUGHT:format(q.qty, r.name, Money(q.total or r.cost)), true)
     C_Timer.After(1, function() F:Search(q.itemID) end)
     F:Render()
 end
@@ -773,7 +774,7 @@ local function Posted()
     if not p then return end
     local h = settings.ahHold[p.itemID]
     if h then h.posted = (h.posted or 0) + p.qty end
-    Say(L.AH_POSTED:format(p.qty, ItemName(p.itemID), Money(p.unit)))
+    Say(L.AH_POSTED:format(p.qty, ItemName(p.itemID), Money(p.unit)), true)
     if BagCount(p.itemID) > 0 and h and (h.posted or 0) < h.qty then Say(L.AH_POST_MORE) end
     F:Render()
 end
@@ -803,6 +804,7 @@ local function ReadMail()
                     got = {}, gotMoney = bid - (cut or 0),
                     note = L.AH_SALE_NOTE:format(Money(bid), Money(cut or 0), Money(deposit or 0)),
                 })
+                Say(L.AH_SOLD_MAIL:format(count or 1, itemName or "?", Money(bid), Money(cut or 0), Money(bid - (cut or 0))), true)
                 for id, h in pairs(settings.ahHold) do
                     if h.name == itemName then
                         h.sold = (h.sold or 0) + (count or 1)

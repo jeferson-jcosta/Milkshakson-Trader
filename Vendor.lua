@@ -31,7 +31,7 @@ if ns.Flip and ns.Flip.EVENTS then
     for _, e in ipairs(V.EVENTS) do ns.Flip.EVENTS[#ns.Flip.EVENTS + 1] = e end
 end
 
-local function Say(m) F.Say(m) end
+local function Say(m, ah) F.Say(m, ah) end
 local function Money(c) return ns.Money and ns.Money(c) or (tostring(c) .. "c") end
 local function Call(...) return F.Call(...) end
 local function Name(id) return F.ItemName(id) end
@@ -297,7 +297,7 @@ local function Record(id, qty, paid, sell)
     h.qty, h.cost, h.sell, h.time = h.qty + qty, h.cost + paid, sell, time()
     if not (h.name and not h.name:find("^item:")) then h.name = Name(id) end
     settings.vdHold[id] = h
-    Say(L.VD_BOUGHT:format(qty, Name(id), Money(paid), Money(sell * qty)))
+    Say(L.VD_BOUGHT:format(qty, Name(id), Money(paid), Money(sell * qty)), true)
 end
 
 function V:Buy(e)
@@ -443,7 +443,7 @@ function V:SellAll()
         zone = Call("GetRealZoneText"),
         gave = gave, gaveMoney = 0, got = {}, gotMoney = money,
     })
-    Say(L.VD_SOLD:format(items, Money(money), Money(money - math.floor(paid + 0.5))))
+    Say(L.VD_SOLD:format(items, Money(money), Money(money - math.floor(paid + 0.5))), true)
     V:UpdateSellButton()
     F:Render()
 end

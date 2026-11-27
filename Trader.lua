@@ -16,6 +16,14 @@ local function Say(msg)
     end
 end
 ns.Say = Say
+
+-- Auction House purchases and sales: the chat, plus Milkshakson-Phone's Auction House
+-- conversation when it has one (else the Milkshakson-Addons one).
+function ns.AuctionSay(msg)
+    if type(MilkshaksonPhone_AuctionMessage) ~= "function" then return Say(msg) end
+    print(PREFIX .. msg)
+    pcall(MilkshaksonPhone_AuctionMessage, "Trader: " .. msg)
+end
 local W, H = 520, 400
 local ROW_H = 20
 
