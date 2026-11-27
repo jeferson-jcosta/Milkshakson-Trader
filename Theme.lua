@@ -1,4 +1,5 @@
--- Theme: Alliance (blue) or Horde (red) colors for the Trader windows.
+-- Theme: Alliance (blue) or Horde (red) colors for the addon's windows.
+-- (Same file in every Milkshakson addon; each keeps its own settings.theme.)
 -- settings.theme = "auto" (the character's faction), "alliance" or "horde".
 -- Windows register what to paint with Theme:Skin(); Theme:Apply() repaints all.
 local _, ns = ...
@@ -99,12 +100,12 @@ local function Paint(x)
     if kind == "window" or kind == "box" then
         if o.SetBackdropColor then
             local c = kind == "box" and th.list or th.bg
-            o:SetBackdropColor(c[1], c[2], c[3], c[4])
+            o:SetBackdropColor(c[1], c[2], c[3], x.bgAlpha or c[4])
             local b = th.border
             local k = kind == "box" and 0.6 or 1
             o:SetBackdropBorderColor(b[1] * k, b[2] * k, b[3] * k, b[4])
         end
-        if kind == "window" then
+        if kind == "window" and x.alpha ~= 0 then
             -- the faction crest, very faint, behind the content
             if not rawget(o, "crest") then
                 o.crest = o:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -141,12 +142,13 @@ local function Paint(x)
     end
 end
 
--- kind: "window" (backdrop + crest; alpha = crest size), "box" (list backdrop),
+-- kind: "window" (backdrop + crest; alpha = crest size, 0 = no crest; bgAlpha
+-- keeps the window's own transparency), "box" (list backdrop),
 -- "tree" (game buttons inside a frame; register once its buttons exist),
 -- "title" (font string), "accent" (texture; alpha = its alpha)
-function T:Skin(obj, kind, alpha)
+function T:Skin(obj, kind, alpha, bgAlpha)
     if not obj then return end
-    local x = { obj = obj, kind = kind, alpha = alpha }
+    local x = { obj = obj, kind = kind, alpha = alpha, bgAlpha = bgAlpha }
     skinned[#skinned + 1] = x
     pcall(Paint, x)
 end
