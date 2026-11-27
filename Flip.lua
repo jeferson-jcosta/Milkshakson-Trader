@@ -20,7 +20,7 @@ local ROWS = 8
 local GearButton, QualityColor
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
-local PW, PH = 380, 548
+local PW, PH = 430, 548
 local TOP_Y = -156          -- first row
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
 local QUICK_MAX = 40        -- quick scan: items searched one by one
@@ -91,6 +91,7 @@ local function Call(path, ...)
     if not r[1] then return nil end
     return unpack(r, 2, table.maxn and table.maxn(r) or #r)
 end
+F.Say, F.Call = Say, Call
 
 function F:Init(s)
     settings = s
@@ -102,6 +103,7 @@ function F:Init(s)
     settings.ahIgnore = settings.ahIgnore or {}   -- itemID -> { name, t }: never suggested again
     settings.ahMailSeen = settings.ahMailSeen or {}
     settings.ahPrice = settings.ahPrice or {}     -- itemID -> { p = usual price (qty-weighted median), t = time }
+    if ns.Vendor then ns.Vendor:Init(s) end
 end
 
 function F:Cut() return (settings.ahCutLearned or settings.ahCut or 5) / 100 end
@@ -179,6 +181,7 @@ local function ItemName(itemID)
     Call("C_Item.RequestLoadItemDataByID", itemID)
     return "item:" .. itemID
 end
+F.ItemName = ItemName
 
 local function Evaluate(itemID)
     local ladder = ladders[itemID]
@@ -197,6 +200,7 @@ end
 
 -- Budget or gold changed: evaluate every known price ladder again.
 function F:Reevaluate()
+    if ns.Vendor then ns.Vendor:Reevaluate() end
     wipe(results)
     for itemID in pairs(ladders) do
         local r = Evaluate(itemID)
@@ -218,9 +222,13 @@ local function UpdateItem(itemID)
     local r = Evaluate(itemID)
     if r then
         results[#results + 1] = r
-        if panel and panel.goblin and panel.goblin.Cheer then panel.goblin:Cheer() end
+        F:Cheer()
     end
     Sort()
+end
+
+function F:Cheer()
+    if panel and panel.goblin and panel.goblin.Cheer and panel.goblin:IsShown() then panel.goblin:Cheer() end
 end
 
 function F:Results() return results end
@@ -328,12 +336,15 @@ end
 function F:Stop()
     wipe(searchQueue)
     searching, quick, scanning, batch = nil, nil, nil, nil
+    if ns.Vendor then ns.Vendor:Stop() end
     Say(L.AH_STOPPED)
     F:Render()
 end
 
 -- (a single price check - Buy refresh, "Check" - does not hide the panel)
-function F:Busy() return (scanning or quick or (batch and searching)) and true or false end
+function F:Busy()
+    return (scanning or quick or (batch and searching) or (ns.Vendor and ns.Vendor:Busy())) and true or false
+end
 
 function F:SearchWatch()
     panelTab = "list"
@@ -1437,6 +1448,10 @@ local function Entries()
         end)
         return entries
     end
+    if panelTab == "vendor" then
+        wipe(entries)
+        return ns.Vendor and ns.Vendor:Entries(entries) or entries
+    end
     if panelTab == "ignored" then
         wipe(entries)
         for _, x in ipairs(F:Ignored()) do entries[#entries + 1] = { kind = "ignored", itemID = x.id, v = x.v } end
@@ -1471,6 +1486,7 @@ end
 F.Entries = Entries
 
 local function Status()
+    if ns.Vendor and (ns.Vendor:Busy() or panelTab == "vendor") then return ns.Vendor:Status() end
     if quick then
         if quick.phase == "browse" then
             local n = 0
@@ -1600,8 +1616,9 @@ end
 XAction = function(e)
     if e.kind == "ignored" then return nil end
     if e.kind == "hold" then return "hold" end
+    if e.kind == "vhold" then return "vhold" end
     if panelTab == "list" then return "unwatch" end
-    if e.kind == "buy" or e.kind == "market" then return "ignore" end
+    if e.kind == "buy" or e.kind == "market" or e.kind == "vendor" then return "ignore" end
     return nil
 end
 
@@ -1625,6 +1642,8 @@ function F:XClick(owner, e)
     local a = e and XAction(e)
     if a == "ignore" then
         F:Ignore(e.itemID)
+    elseif a == "vhold" then
+        ns.Vendor:HoldRemove(e.itemID)
     elseif a == "unwatch" then
         F:WatchRemove(e.itemID)
         F:Render()
@@ -1679,10 +1698,14 @@ function F:Render()
     panel.empty:SetShown(#list == 0)
     local mktReady = ns.Market and ns.Market:Ready()
     panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or panelTab == "ignored" and L.AH_IGNORE_EMPTY
-        or panelTab == "market" and (mktReady and L.AH_MKT_EMPTY or L.AH_MKT_NEED) or L.AH_EMPTY)
+        or panelTab == "market" and (mktReady and L.AH_MKT_EMPTY or L.AH_MKT_NEED)
+        or panelTab == "vendor" and L.VD_EMPTY or L.AH_EMPTY)
     if panelTab == "market" then
         panel.watch:SetText(L.AH_MKT_SEARCH)
         panel.watch:SetEnabled(mktReady and not searching and not quick and true or false)
+    elseif panelTab == "vendor" then
+        panel.watch:SetText(L.VD_SCAN)
+        panel.watch:SetEnabled(not searching and not quick and not scanning)
     else
         panel.watch:SetText(L.AH_WATCH)
         panel.watch:SetEnabled(true)
@@ -1752,7 +1775,9 @@ function F:Render()
             -- ignore menu (bought), take out of the search list (My list tab)
             row.xAction = XAction(e)
             row.ign:SetShown(row.xAction ~= nil)
-            if e.kind == "market" then
+            if e.kind == "vendor" or e.kind == "vhold" then
+                ns.Vendor:Row(row, e)
+            elseif e.kind == "market" then
                 local m, r = e.m, e.r
                 row.name:SetText(ItemName(e.itemID))
                 if r then
@@ -1845,6 +1870,10 @@ function F:RowTooltip(owner, e)
         GameTooltip:AddDoubleLine(L.AH_TIP_MEAN, Money(mi.mean), 1, 1, 1, 1, 1, 1)
     end
     local r = e.r
+    if ns.Vendor and (e.kind == "vendor" or e.kind == "vhold") then
+        ns.Vendor:Tooltip(e)
+        r = nil
+    end
     if r then
         GameTooltip:AddLine(" ")
         GameTooltip:AddDoubleLine(L.AH_TIP_COST, Money(r.cost), 1, 0.82, 0, 1, 1, 1)
@@ -1903,7 +1932,9 @@ local function BuildPanel()
     panel.watch:SetPoint("TOPLEFT", 10, -56)
     panel.watch:SetText(L.AH_WATCH)
     panel.watch:SetScript("OnClick", function()
-        if panelTab == "market" then F:SearchMarket() else F:SearchWatch() end
+        if panelTab == "market" then F:SearchMarket()
+        elseif panelTab == "vendor" then ns.Vendor:Scan()
+        else F:SearchWatch() end
     end)
     panel.list = CreateFrame("Button", "MilkshaksonTraderAHList", panel, "UIPanelButtonTemplate")
     panel.list:SetSize((PW - 26) / 2, 22)
@@ -1963,7 +1994,7 @@ local function BuildPanel()
     end)
     panel.unit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel.tabs = {}
-    local TAB_W = math.floor((PW - 20 - 12) / 4)
+    local TAB_W = math.floor((PW - 20 - 16) / 5)
     panel.tabW = TAB_W
     -- real tabs (the game's top tab template) sitting on the list box; plain
     -- buttons with a gold bar if this client has no such template
@@ -1995,8 +2026,9 @@ local function BuildPanel()
     end
     Tab("scan", L.AH_TAB_SCAN, 10)
     Tab("market", L.AH_TAB_MARKET, 10 + (TAB_W + 4))
-    Tab("list", L.AH_TAB_LIST, 10 + (TAB_W + 4) * 2)
-    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 3)
+    Tab("vendor", L.AH_TAB_VENDOR, 10 + (TAB_W + 4) * 2)
+    Tab("list", L.AH_TAB_LIST, 10 + (TAB_W + 4) * 3)
+    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 4)
     panel.msg = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.msg:SetPoint("BOTTOMLEFT", 12, 10)
     panel.msg:SetPoint("RIGHT", -12, 0)
@@ -2107,6 +2139,7 @@ local function BuildPanel()
             if e.kind == "hold" then F:Post(e.itemID)
             elseif e.kind == "ignored" then F:Unignore(e.itemID)
             elseif e.kind == "market" and not e.r then F:Search(e.itemID); F:Render()
+            elseif e.kind == "vendor" then ns.Vendor:Buy(e)
             else F:Buy(e.r) end
         end)
         -- "+ List" for scan suggestions not in the search list; "In list" when it is.
@@ -2130,7 +2163,7 @@ local function BuildPanel()
             if e then GameTooltip:Hide(); F:XClick(self, e) end
         end)
         row.ign:SetScript("OnEnter", function(self)
-            local tip = ({ ignore = L.AH_IGNORE_TIP, unwatch = L.AH_UNWATCH_TIP, hold = L.AH_HOLD_TIP })[self:GetParent().xAction or ""]
+            local tip = ({ ignore = L.AH_IGNORE_TIP, unwatch = L.AH_UNWATCH_TIP, hold = L.AH_HOLD_TIP, vhold = L.VD_HOLD_TIP })[self:GetParent().xAction or ""]
             if not tip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(tip, 1, 1, 1, 1, true)
@@ -2165,6 +2198,7 @@ end
 ---------------------------------------------------------------------------
 function F:OnEvent(event, ...)
     if not settings then return end
+    if ns.Vendor and ns.Vendor:OnEvent(event, ...) then return end
     if event == "AUCTION_HOUSE_SHOW" then
         if settings.ahPanel then F:Toggle(true) end
     elseif event == "AUCTION_HOUSE_CLOSED" then

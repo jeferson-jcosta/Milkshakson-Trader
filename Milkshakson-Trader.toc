@@ -25,4 +25,5 @@ Auction.lua
 Trader.lua
 Market.lua
 Flip.lua
+Vendor.lua
 Options.lua

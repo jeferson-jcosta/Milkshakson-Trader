@@ -1,6 +1,9 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Vendor** tab on the AH panel: items listed for **less than an NPC vendor pays** for them. "Find under vendor price" browses the whole AH (no 15 min limit), keeps the items whose lowest price is under the vendor price, then checks each one (up to 60): commodities as price tiers (buy every tier under the vendor price, within "Max per buy"), gear and other items as single auctions (one auction per purchase, cheapest first). No AH cut or deposit: profit = vendor price x quantity - what you pay. Minimum profit and profit per item filters apply. Buy asks for confirmation (vendor pays / profit); old results are checked again first; a commodity is cancelled when the game's quote no longer pays.
+- What you buy for this is listed on the Vendor tab ("in the mailbox" / "in bags") and, at any merchant, a button under the merchant window **sells only those items** (only stacks no bigger than what you bought, so stacks merged with your own items are kept). The sale is saved in the history.
+- AH panel 50 px wider (five tabs).
 - "Show: All / Only opportunities" under the list (Whole AH, Popular, My list): only the items you can flip now (My list also keeps what you bought and still have to post). Remembered.
 - During a search the flips are listed **as soon as they are found** (up to 5 rows, Buy works right away) with the goblin walking in a strip under them; the search pauses while a purchase is being confirmed and goes on after.
 - Popular and My list: items you can flip now (a Buy suggestion) come first, biggest profit on top; then the rest.

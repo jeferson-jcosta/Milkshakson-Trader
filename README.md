@@ -14,6 +14,10 @@ Trade normally. When the game says **Trade complete**, the trade is saved (cance
 
 Only the game's own trade window is used. No other addon needed.
 
+## Auction House
+
+At the Auction House a panel opens beside it: buy & resell suggestions (Whole AH, Popular, My list) and the **Vendor** tab — items listed for less than an NPC vendor pays. Buy them (you confirm every purchase), take them from the mailbox, and at any merchant the button "Sell AH buys" sells only what you bought for this.
+
 ## Commands
 
 | Command | |
