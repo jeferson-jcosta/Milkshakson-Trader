@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Money shows with the gold / silver / copper coin icons, like the bags (never "1g 2s 3c").
 - Options: changing the language changes the options page right away (it used to need /reload) — MilkshaksonUI v9.
 - **Post** tab: everything you bought to resell, whatever list it came from and whatever the "Show" filter — in your bags (Sell button) first, then in the mailbox, then already posted. The tab shows how many are ready to post ("Post (2)"), and the panel opens on it when something bought is in your bags. Bought items no longer mix with the suggestions of the Whole AH tab (My list still shows the ones of your list). Panel 50 px wider (six tabs).
 - Purchases, postings and sales (AH sale mails, vendor sales) also go to the **Auction House** chat of Milkshakson-Phone when it is installed (with prices), instead of the Milkshakson-Addons chat.

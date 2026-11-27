@@ -32,14 +32,17 @@ local frame, scroll, content, search, totals, empty
 local rows = {}
 local list = {}
 
+local COIN_G = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
+local COIN_S = "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
+local COIN_C = "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
+-- money as in the bags: coin icons, never "1g 2s 3c"
 local function Money(c)
-    c = math.floor(math.abs(c or 0) + 0.5)
-    if GetCoinTextureString then return GetCoinTextureString(c) end
+    c = math.floor(math.abs(tonumber(c) or 0) + 0.5)
     local g, s, cp = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
     local t = {}
-    if g > 0 then t[#t + 1] = g .. "g" end
-    if s > 0 then t[#t + 1] = s .. "s" end
-    if cp > 0 or #t == 0 then t[#t + 1] = cp .. "c" end
+    if g > 0 then t[#t + 1] = (BreakUpLargeNumbers and BreakUpLargeNumbers(g) or g) .. COIN_G end
+    if g > 0 or s > 0 then t[#t + 1] = s .. COIN_S end
+    t[#t + 1] = cp .. COIN_C
     return table.concat(t, " ")
 end
 ns.Money = Money
