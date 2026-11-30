@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- Internal: records when an auction sells ("a buyer has been found") and when its mails arrive (sale pending / money), to learn how long the gold takes on this server. Nothing is shown yet.
 - Buttons under the bought items say what they do: **Mark as sold** and **Stop selling** (were "Sold" / "Won't sell", which read like a status). In the Alliance theme the buttons inside list rows have a thin dim edge, so they look like buttons and not like text (the other buttons stay as they were).
 - **The AH panel no longer covers other addons' windows** on the right of the Auction House: it sits after the ProfessionShoppingList window and side tabs and Auctionator's item history when they are shown, and moves along when they open or close (found at run time; none of them is needed). Drag the panel to move it: it stays beside the AH where you leave it. Options > Auction House: "AH panel: automatic place".
 - **Buying a bargain: pick how many.** The purchase window shows in big letters how many items you are buying and how much you will spend, with total (each), planned resale, profit and your gold after. Type the quantity, drag the slider or click **Max** (up to the bargain's units, and no more than your gold pays for); the totals change at once (estimate) and the game is asked for the real price of the new quantity. Buy stays off until it answers, and when that quantity gives no profit.

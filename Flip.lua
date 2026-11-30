@@ -47,6 +47,8 @@ F.EVENTS = {
     "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_KEY_ITEM_INFO_RECEIVED",
     "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_POST_WARNING", "AUCTION_HOUSE_POST_ERROR", "UI_ERROR_MESSAGE",
+    -- sale -> mail tracking (diagnostic): "a buyer has been found" and the AH notifications
+    "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_SHOW_NOTIFICATION", "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
 }
 
 local settings
@@ -891,6 +893,98 @@ local function ReadMail()
     for k, t in pairs(settings.ahMailSeen) do
         if now - t > 40 * 86400 then settings.ahMailSeen[k] = nil end
     end
+end
+
+---------------------------------------------------------------------------
+-- Sale -> mail tracking (diagnostic, 2026-11-30): when does the money mail
+-- of a sale arrive? Saved in MilkshaksonTraderDB.settings.ahMailTrack:
+--   sold   = "a buyer has been found" chat lines (time, item)
+--   notes  = AH notification events (raw args)
+--   mails  = every AH mail the first time it is seen (raw invoice values:
+--            a "seller_temp_invoice" = sale pending, with an ETA)
+--   delays = sale message -> money mail, in seconds
+-- Nothing is shown yet: first learn what the game gives on this client.
+---------------------------------------------------------------------------
+local TRACK_MAX = 40
+local function Track()
+    local t = settings.ahMailTrack
+    if type(t) ~= "table" then t = {}; settings.ahMailTrack = t end
+    t.sold, t.notes, t.mails, t.delays = t.sold or {}, t.notes or {}, t.mails or {}, t.delays or {}
+    return t
+end
+
+local function Push(list, v)
+    list[#list + 1] = v
+    while #list > TRACK_MAX do table.remove(list, 1) end
+end
+
+local function Plain(v)
+    if v == nil then return "nil" end
+    if issecretvalue and issecretvalue(v) then return "<secret>" end
+    return tostring(v)
+end
+
+-- ERR_AUCTION_SOLD_S ("A buyer has been found for your auction of %s.") -> pattern
+-- (the game's global only parses the game's message)
+local soldPattern
+local function SoldPattern()
+    if soldPattern == nil then
+        local s = type(ERR_AUCTION_SOLD_S) == "string" and ERR_AUCTION_SOLD_S or nil
+        soldPattern = s and ("^" .. s:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)") .. "$") or false
+    end
+    return soldPattern
+end
+
+function F:TrackSold(msg)
+    local p = SoldPattern()
+    if not p or type(msg) ~= "string" or (issecretvalue and issecretvalue(msg)) then return end
+    local item = msg:match(p)
+    if item then Push(Track().sold, { t = time(), item = item }) end
+end
+
+function F:TrackNote(event, ...)
+    local args = {}
+    for i = 1, select("#", ...) do args[i] = Plain((select(i, ...))) end
+    Push(Track().notes, { t = time(), event = event, args = table.concat(args, " | ") })
+end
+
+function F:TrackMail()
+    local tr = Track()
+    tr.seen = tr.seen or {}
+    local n = Call("GetInboxNumItems") or 0
+    local now = time()
+    for i = 1, n do
+        local inv = { Call("GetInboxInvoiceInfo", i) }
+        local _, _, sender, subject, money, cod, daysLeft = Call("GetInboxHeaderInfo", i)
+        if inv[1] then
+            local key = table.concat({ Plain(inv[1]), Plain(inv[2]), Plain(inv[4]), Plain(subject) }, "|")
+            if not tr.seen[key] then
+                tr.seen[key] = now
+                local raw = {}
+                for k = 1, 12 do raw[k] = Plain(inv[k]) end
+                local m = { t = now, kind = Plain(inv[1]), item = Plain(inv[2]), subject = Plain(subject),
+                    sender = Plain(sender), money = Plain(money), daysLeft = Plain(daysLeft), raw = table.concat(raw, " | ") }
+                -- modern order: type, item, player, bid, buyout, deposit, cut, moneyDelay, etaHour, etaMin, count
+                if inv[1] == "seller_temp_invoice" then
+                    m.etaHour, m.etaMin, m.moneyDelay = Plain(inv[9]), Plain(inv[10]), Plain(inv[8])
+                end
+                Push(tr.mails, m)
+                -- the money mail of a sale we saw announced: how long it took
+                if inv[1] == "seller" and type(inv[2]) == "string" then
+                    for _, s in ipairs(tr.sold) do
+                        if s.item == inv[2] and not s.mail then
+                            s.mail = now
+                            local received = now - math.floor((30 - (tonumber(daysLeft) or 30)) * 86400)
+                            Push(tr.delays, { item = s.item, sold = s.t, mailSeen = now, mailSent = received,
+                                delay = received - s.t })
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    for k, t in pairs(tr.seen) do if now - t > 40 * 86400 then tr.seen[k] = nil end end
 end
 
 ---------------------------------------------------------------------------
@@ -2767,6 +2861,11 @@ function F:OnEvent(event, ...)
         end
     elseif event == "MAIL_INBOX_UPDATE" then
         ReadMail()
+        F:TrackMail()
+    elseif event == "CHAT_MSG_SYSTEM" then
+        F:TrackSold((...))
+    elseif event == "AUCTION_HOUSE_SHOW_NOTIFICATION" or event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
+        F:TrackNote(event, ...)
     elseif event == "BAG_UPDATE_DELAYED" then
         F:Render()
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
