@@ -1990,6 +1990,7 @@ function F:ActionLine(row, i)
     a:SetPoint("RIGHT", row, "RIGHT", -6, 0)
     for _, d in ipairs(ACTS) do
         local b = CreateFrame("Button", nil, a, "UIPanelButtonTemplate")
+        b.themeAct = true   -- Theme: edge so it reads as a button on the row's color
         b:SetHeight(20)
         if b.SetNormalFontObject then b:SetNormalFontObject(GameFontHighlightSmall) end
         if b.SetDisabledFontObject then b:SetDisabledFontObject(GameFontDisableSmall) end
@@ -2616,6 +2617,7 @@ local function BuildPanel()
         row.line:SetTextColor(0.85, 0.85, 0.85)
         if row.line.SetMaxLines then row.line:SetMaxLines(2) end
         row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.btn.themeAct = true   -- Theme: edge so it reads as a button on the row's color
         row.btn:SetSize(70, 22)
         row.btn:SetPoint("RIGHT", -6, 0)
         row.btn:SetScript("OnClick", function()

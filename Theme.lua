@@ -17,7 +17,10 @@ T.THEMES = {
         -- gradient, border; pressed and disabled are derived
         -- buttons: the list box's dark color, no border
         -- (fill = exactly the list box color; user: "o azul escuro, tal qual o fundo")
-        button = { fill = { 0.025, 0.03, 0.045 }, hover = { 0.05, 0.065, 0.10 } },   -- no border (user)
+        button = { fill = { 0.025, 0.03, 0.045 }, hover = { 0.05, 0.065, 0.10 },   -- no border (user)
+            -- except the action buttons in list rows: there the fill is the row's color and
+            -- they looked like status labels (user, 2026-11-30): dim grey-blue edge
+            actEdge = { 0.22, 0.26, 0.34 }, actEdgeHover = { 0.4, 0.5, 0.7 } },
     },
     horde = {
         bg = { 0.08, 0.05, 0.05, 0.94 }, border = { 0.9, 0.25, 0.15, 1 },
@@ -68,6 +71,8 @@ local function Fill(c)
     local k = rawget(c, "themeDown") and 0.6 or 1
     f:SetColorTexture(fc[1] * k, fc[2] * k, fc[3] * k, 1)
     local ec = over and bt.edgeHover or bt.edge
+    -- buttons inside list rows (same color as the row): a dim edge so they read as buttons
+    if rawget(c, "themeAct") and bt.actEdge then ec = over and bt.actEdgeHover or bt.actEdge end
     if ec then e:SetColorTexture(ec[1], ec[2], ec[3], 1) else e:Hide() end
 end
 
