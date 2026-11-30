@@ -48,6 +48,7 @@ function S:Init()
         if db.settings[k] == nil then db.settings[k] = v end
     end
     S:InitProfiles()
+    S:RegisterChar()
     return db
 end
 
@@ -76,6 +77,39 @@ function S:CharKey()
     local name = UnitName and UnitName("player") or "?"
     local realm = GetRealmName and GetRealmName() or ""
     return (name or "?") .. "-" .. (realm or "")
+end
+
+---------------------------------------------------------------------------
+-- Your characters (this one + every alt that logged in with the addon, and the
+-- characters in the trade history): the AH never buys from them.
+-- db.myChars["Name-Realm"] = true. Names compared without spaces, any case.
+---------------------------------------------------------------------------
+local mine   -- normalized "name-realm" -> true
+
+local function Norm(s) return (s:gsub("%s", "")):lower() end
+
+function S:RegisterChar()
+    db.myChars = db.myChars or {}
+    if UnitName and UnitName("player") then db.myChars[S:CharKey()] = true end
+    mine = nil
+end
+
+function S:MyChars()
+    if not mine then
+        mine = {}
+        for k in pairs(db and db.myChars or {}) do mine[Norm(k)] = true end
+        for _, r in ipairs(db and db.records or {}) do
+            if r.char and r.realm then mine[Norm(r.char .. "-" .. r.realm)] = true end
+        end
+    end
+    return mine
+end
+
+-- owner as the AH gives it: "Name" (your realm) or "Name-Realm"
+function S:IsMyChar(owner)
+    if type(owner) ~= "string" or owner == "" then return false end
+    if not owner:find("-", 1, true) then owner = owner .. "-" .. (GetRealmName and GetRealmName() or "") end
+    return S:MyChars()[Norm(owner)] == true
 end
 
 function S:Profile()

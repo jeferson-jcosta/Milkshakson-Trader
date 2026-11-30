@@ -122,6 +122,8 @@ function F.Analyze(ladder, o)
     local q, cost = 0, 0
     for k = 1, #ladder - 1 do
         local t = ladder[k]
+        -- a price where you or an alt sells: the game would buy those too, so stop below it
+        if t.mine then break end
         q, cost = q + t.qty, cost + t.price * t.qty
         if (o.maxSpend or 0) > 0 and cost > o.maxSpend then break end
         local resale = ladder[k + 1].price - 1
@@ -264,10 +266,15 @@ local function PrunePrices()
     for i = 1, #list - PRICE_MAX do settings.ahPrice[list[i].id] = nil end
 end
 
-local function BuildLadder(prices)
+-- prices[unit] = qty; mineAt[unit] = true when one of your characters sells at
+-- that price; sellers[unit] = how many sellers (the game gives a count, no names)
+local function BuildLadder(prices, mineAt, sellers)
     local ladder = {}
     for price, qty in pairs(prices) do
-        if qty > 0 then ladder[#ladder + 1] = { price = price, qty = qty } end
+        if qty > 0 or (mineAt and mineAt[price]) then   -- (your own price stays, as a wall)
+            ladder[#ladder + 1] = { price = price, qty = qty, mine = mineAt and mineAt[price] or nil,
+                sellers = sellers and sellers[price] or nil }
+        end
     end
     table.sort(ladder, function(a, b) return a.price < b.price end)
     return ladder
@@ -360,17 +367,31 @@ function F:SearchWatch()
     NextSearch()
 end
 
+-- One commodity search line: units you can buy, and whether one of your
+-- characters sells in it. The game gives no seller names for commodities, only
+-- numOwnerItems (this character), containsOwnerItem / containsAccountItem
+-- (any character of this account) and totalNumberOfOwners.
+function F.CommodityLine(r)
+    local q = (r.quantity or 0) - (r.numOwnerItems or 0)   -- this character's units: never bought
+    -- another character of the account sells here (a line that is all this
+    -- character's is just left out; mixed lines count as a wall, to be safe)
+    local mine = (r.containsAccountItem and not (r.containsOwnerItem and q <= 0)) and true or nil
+    return q, mine, r.totalNumberOfOwners
+end
+
 local function ReadSearch(itemID)
-    local prices = {}
+    local prices, mineAt, sellers = {}, {}, {}
     local n = Call("C_AuctionHouse.GetNumCommoditySearchResults", itemID) or 0
     for i = 1, n do
         local r = Call("C_AuctionHouse.GetCommoditySearchResultInfo", itemID, i)
         if type(r) == "table" and r.unitPrice then
-            local q = (r.quantity or 0) - (r.numOwnerItems or 0)   -- never buy your own
+            local q, mine, owners = F.CommodityLine(r)
             prices[r.unitPrice] = (prices[r.unitPrice] or 0) + q
+            if mine then mineAt[r.unitPrice] = true end
+            if owners then sellers[r.unitPrice] = (sellers[r.unitPrice] or 0) + owners end
         end
     end
-    ladders[itemID] = BuildLadder(prices)
+    ladders[itemID] = BuildLadder(prices, mineAt, sellers)
     ladderAt[itemID] = GetTime()
     if #ladders[itemID] > 0 then Remember(itemID, ladders[itemID]) end
     UpdateItem(itemID)
@@ -405,7 +426,9 @@ local function ScanDone()
     for itemID, it in pairs(s.items) do
         if it.stack then
             names[itemID] = NonEmpty(names[itemID]) or NonEmpty(it.name)
-            local ladder = BuildLadder(it.prices)
+            -- your own prices become (empty) walls in the ladder: nothing is bought from there up
+            for p in pairs(it.mine) do if not it.prices[p] then it.prices[p] = 0 end end
+            local ladder = BuildLadder(it.prices, it.mine)
             if #ladder >= 1 then Remember(itemID, ladder) end
             if #ladder >= 2 then
                 ladders[itemID] = ladder
@@ -428,11 +451,17 @@ local function ScanStep()
     for i = s.i, last do
         local name, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID =
             Call("C_AuctionHouse.GetReplicateItemInfo", i)
-        if itemID and buyout and buyout > 0 and count and count > 0 and owner ~= s.me then
+        if itemID and buyout and buyout > 0 and count and count > 0 then
             local it = s.items[itemID]
-            if not it then it = { name = name, prices = {} }; s.items[itemID] = it end
+            if not it then it = { name = name, prices = {}, mine = {} }; s.items[itemID] = it end
             local unit = math.floor(buyout / count)
-            it.prices[unit] = (it.prices[unit] or 0) + count
+            if owner and owner == s.me then
+                -- this character's: left out (the game never sells you your own)
+            elseif ns.Store:IsMyChar(owner) then
+                it.mine[unit] = true    -- an alt's: not counted, and buying stops below it
+            else
+                it.prices[unit] = (it.prices[unit] or 0) + count
+            end
             if count > 1 then it.stack = true end
         end
     end
@@ -564,7 +593,11 @@ function F:Buy(r)
     end
     -- most units you can pick: the bargain's units (above them the resale price
     -- is gone), and no more than your gold pays for
-    local max = r.qty
+    local max = math.min(r.qty, (F.SafeQty(ladders[r.itemID])))
+    if max <= 0 then
+        Say(L.AH_MINE_STOP:format(ItemName(r.itemID)))
+        return
+    end
     local gold = Call("GetMoney")
     if type(gold) == "number" and ladders[r.itemID] then
         while max > 1 and F.CostFor(ladders[r.itemID], max) > gold do max = max - 1 end
@@ -584,6 +617,37 @@ function F.CostFor(ladder, n)
     return cost
 end
 
+-- Units you can buy before the first price where you or an alt sells
+-- (the game buys the cheapest units, so it would take yours from there on).
+function F.SafeQty(ladder)
+    local n = 0
+    for _, t in ipairs(ladder or {}) do
+        if t.mine then return n, true end
+        n = n + t.qty
+    end
+    return n, false
+end
+
+-- Sellers of the n cheapest units: sum of each price's seller count (a seller
+-- listed at two prices counts twice, so it is "up to"); nil when unknown.
+function F.SellersFor(ladder, n)
+    local s, left, known = 0, n, false
+    for _, t in ipairs(ladder or {}) do
+        if left <= 0 then break end
+        if t.sellers then s, known = s + t.sellers, true end
+        left = left - t.qty
+    end
+    return known and s or nil
+end
+
+-- Confirmation row "who sells": a name (single auctions give it) or, for
+-- commodities, only how many sellers (the game hides their names).
+function F.SellersRow(count, name)
+    if name and name ~= "" then return { L.AH_ROW_SELLER, name .. "  " .. L.AH_NOT_MINE, { 0.25, 1, 0.25 } } end
+    if count then return { L.AH_ROW_SELLERS, L.AH_SELLERS_N:format(count) .. "  " .. L.AH_NOT_MINE, { 0.25, 1, 0.25 } } end
+    return { L.AH_ROW_SELLERS, L.AH_SELLERS_HIDDEN .. "  " .. L.AH_NOT_MINE, { 0.25, 1, 0.25 } }
+end
+
 local function Signed(c) return (c < 0 and "-" or "") .. Money(c) end
 
 -- What the purchase window shows for the quote's quantity: the game's price,
@@ -599,20 +663,24 @@ local function BuySpec(q)
     local tl = est and "~" or ""
     local gold = Call("GetMoney") or 0
     local note, scanned = nil, F.CostFor(ladders[q.itemID], n)
-    if est then note = L.AH_QUOTING
+    local safe = F.SafeQty(ladders[q.itemID])
+    if n > safe then note = L.AH_MINE_NOTE
+    elseif est then note = L.AH_QUOTING
     elseif profit <= 0 then note = L.AH_QTY_NOPROFIT
     elseif scanned > 0 and total > scanned then note = L.AH_PRICE_UP:format(Money(scanned))
     end
     return {
         title = L.AH_BUY_TITLE, itemID = q.itemID, qty = n, okText = L.AH_BUY,
         head = L.AH_BUY_HEAD:format(n, tl .. Money(total)),
+        spend = tl .. Money(total), spendLow = gold < total,
         rows = {
             { L.AH_ROW_TOTAL, tl .. L.AH_ROW_EACH:format(Money(total), Money(unit)) },
             { L.AH_ROW_RESALE, L.AH_ROW_EACH_ONLY:format(Money(r.resale)) },
             { L.AH_ROW_PROFIT, tl .. Signed(profit), profit > 0 and { 0.25, 1, 0.25 } or { 1, 0.25, 0.25 } },
             { L.AH_ROW_GOLD_AFTER, tl .. Money(math.max(0, gold - total)) },
+            F.SellersRow(F.SellersFor(ladders[q.itemID], n)),
         },
-        note = note, okOff = est or profit <= 0,
+        note = note, okOff = est or profit <= 0 or n > safe,
     }
 end
 
@@ -1015,6 +1083,7 @@ end
 -- { title, itemID, qty, rows = { { label, value, color } }, note, okText }.
 -- `price` (optional) shows an editable "price each" box; onOK gets it.
 local CONF_W = 360
+local SPEND_H = 40   -- "You pay" band in purchase confirmations
 function F:Confirm(what, price, onOK, onCancel)
     if not confirm then
         confirm = CreateFrame("Frame", "MilkshaksonTraderConfirm", UIParent, "BackdropTemplate")
@@ -1053,7 +1122,22 @@ function F:Confirm(what, price, onOK, onCancel)
         confirm.qty:SetPoint("BOTTOMLEFT", confirm.iconBorder, "BOTTOMRIGHT", 10, 2)
         -- label / value rows
         confirm.rows = {}
-        for i = 1, 4 do
+        -- what you pay: a band in big letters, impossible to miss (purchases)
+        confirm.spendBg = confirm:CreateTexture(nil, "ARTWORK")
+        confirm.spendBg:SetHeight(SPEND_H)
+        confirm.spendBg:SetColorTexture(0.55, 0.38, 0, 0.35)
+        confirm.spendEdge = confirm:CreateTexture(nil, "ARTWORK", nil, 1)
+        confirm.spendEdge:SetWidth(4)
+        confirm.spendEdge:SetPoint("TOPLEFT", confirm.spendBg, "TOPLEFT")
+        confirm.spendEdge:SetPoint("BOTTOMLEFT", confirm.spendBg, "BOTTOMLEFT")
+        confirm.spendEdge:SetColorTexture(1, 0.82, 0, 1)
+        confirm.spendLabel = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        confirm.spendLabel:SetPoint("LEFT", confirm.spendBg, "LEFT", 14, 0)
+        confirm.spendLabel:SetText(L.AH_SPEND_BIG)
+        confirm.spendValue = confirm:CreateFontString(nil, "OVERLAY", _G.GameFontHighlightHuge and "GameFontHighlightHuge" or "GameFontHighlightLarge")
+        confirm.spendValue:SetPoint("RIGHT", confirm.spendBg, "RIGHT", -12, 0)
+        confirm.spendValue:SetJustifyH("RIGHT")
+        for i = 1, 6 do
             local l = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormal")
             local v = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
             v:SetJustifyH("RIGHT")
@@ -1191,6 +1275,17 @@ function F:Confirm(what, price, onOK, onCancel)
         confirm.text:SetText(what)
         y = y - math.max(20, math.floor((confirm.text:GetStringHeight() or 20) + 0.5)) - 4
     end
+    -- what you pay, in a band
+    local spend = spec and spec.spend
+    for _, f in ipairs({ confirm.spendBg, confirm.spendEdge, confirm.spendLabel, confirm.spendValue }) do
+        f:SetShown(spend and true or false)
+    end
+    if spend then
+        confirm.spendBg:ClearAllPoints()
+        confirm.spendBg:SetPoint("TOPLEFT", 12, y)
+        confirm.spendBg:SetPoint("TOPRIGHT", -12, y)
+        y = y - SPEND_H - 10
+    end
     -- big summary + quantity picker (purchases)
     local pick = spec and spec.pick
     confirm.pick = pick
@@ -1260,6 +1355,11 @@ function F:ConfirmUpdate(spec)
         end
     end
     confirm.head:SetText(spec and spec.head or "")
+    if spec and spec.spend then
+        confirm.spendValue:SetText(spec.spend)
+        -- red when your gold does not cover it
+        if spec.spendLow then confirm.spendValue:SetTextColor(1, 0.3, 0.3) else confirm.spendValue:SetTextColor(1, 1, 1) end
+    end
     if spec and spec.qty and spec.itemID then confirm.qty:SetText("x " .. spec.qty) end
     confirm.note:SetText(spec and spec.note or "")
     if confirm.ok.SetEnabled then confirm.ok:SetEnabled(not (spec and spec.okOff)) end

@@ -68,6 +68,8 @@ function V.Analyze(listings, sell, o)
     local qty, cost, profit, maxPrice = 0, 0, 0, 0
     local pick = {}
     for _, t in ipairs(listings) do
+        -- a commodity price where you or an alt sells: the game would buy those, stop
+        if t.mine and not t.id then break end
         local q = t.qty
         local total = t.total or t.price * q
         local gain = sell * q - total
@@ -238,12 +240,22 @@ local function ReadCommodity(id)
     for i = 1, n do
         local r = Call("C_AuctionHouse.GetCommoditySearchResultInfo", id, i)
         if type(r) == "table" and r.unitPrice then
-            local q = (r.quantity or 0) - (r.numOwnerItems or 0)   -- never your own
-            if q > 0 then list[#list + 1] = { price = r.unitPrice, qty = q } end
+            local q, mine, owners = F.CommodityLine(r)   -- never your own / your alts'
+            if q > 0 or mine then list[#list + 1] = { price = r.unitPrice, qty = q, mine = mine, sellers = owners } end
         end
     end
     table.sort(list, function(a, b) return a.price < b.price end)
     return list
+end
+
+-- A single auction (gear etc.) of yours or an alt's: the game flags this
+-- account's auctions and gives the seller names.
+function V.IsMineAuction(r)
+    if r.containsOwnerItem or r.containsAccountItem then return true end
+    for _, o in ipairs(type(r.owners) == "table" and r.owners or {}) do
+        if ns.Store:IsMyChar(o) then return true end
+    end
+    return false
 end
 
 local function ReadItems(key)
@@ -251,10 +263,10 @@ local function ReadItems(key)
     local n = Call("C_AuctionHouse.GetNumItemSearchResults", key) or 0
     for i = 1, n do
         local r = Call("C_AuctionHouse.GetItemSearchResultInfo", key, i)
-        if type(r) == "table" and r.auctionID and (r.buyoutAmount or 0) > 0 and not r.containsOwnerItem then
+        if type(r) == "table" and r.auctionID and (r.buyoutAmount or 0) > 0 and not V.IsMineAuction(r) then
             local q = math.max(1, r.quantity or 1)
             list[#list + 1] = { price = math.floor(r.buyoutAmount / q), total = r.buyoutAmount, qty = q,
-                id = r.auctionID, link = r.itemLink }
+                id = r.auctionID, link = r.itemLink, seller = type(r.owners) == "table" and r.owners[1] or nil }
         end
     end
     table.sort(list, function(a, b) return a.price < b.price end)
@@ -314,6 +326,11 @@ function V:Buy(e)
     end
     local r = f.r
     if f.commodity then
+        -- never up to a price where you or an alt sells (the game buys the cheapest units)
+        if r.qty > (F.SafeQty(f.listings)) then
+            Say(L.AH_MINE_STOP:format(Name(id)))
+            return
+        end
         quote = { itemID = id, qty = r.qty, r = r, commodity = true }
         Call("C_AuctionHouse.StartCommoditiesPurchase", id, r.qty)
         F:Render()
@@ -324,12 +341,16 @@ function V:Buy(e)
     local sell = a.link and V.SellPrice(a.link) or r.sell
     local profit = sell * a.qty - a.total
     quote = { itemID = id, qty = a.qty, r = r, auctionID = a.id, total = a.total, sell = sell }
+    local gold = Call("GetMoney") or 0
     F:Confirm({
         title = L.AH_BUY_TITLE, itemID = id, qty = a.qty, okText = L.AH_BUY,
+        spend = Money(a.total), spendLow = gold < a.total,
         rows = {
             { L.AH_ROW_TOTAL, Money(a.total) },
             { L.VD_ROW_VENDOR, L.AH_ROW_EACH:format(Money(sell * a.qty), Money(sell)) },
             { L.VD_ROW_PROFIT, Money(profit), { 0.25, 1, 0.25 } },
+            { L.AH_ROW_GOLD_AFTER, Money(math.max(0, gold - a.total)) },
+            F.SellersRow(nil, a.seller),
         },
         note = #r.pick > 1 and L.VD_MORE_AUCTIONS:format(#r.pick - 1) or nil,
     }, nil, function()
@@ -356,12 +377,17 @@ local function AskCommodity(unit, total)
         F:Render()
         return
     end
+    local gold = Call("GetMoney") or 0
+    local listings = found[q.itemID] and found[q.itemID].listings
     F:Confirm({
         title = L.AH_BUY_TITLE, itemID = q.itemID, qty = q.qty, okText = L.AH_BUY,
+        spend = Money(total), spendLow = gold < total,
         rows = {
             { L.AH_ROW_TOTAL, L.AH_ROW_EACH:format(Money(total), Money(unit)) },
             { L.VD_ROW_VENDOR, L.AH_ROW_EACH:format(Money(sell * q.qty), Money(sell)) },
             { L.VD_ROW_PROFIT, Money(profit), { 0.25, 1, 0.25 } },
+            { L.AH_ROW_GOLD_AFTER, Money(math.max(0, gold - total)) },
+            F.SellersRow(F.SellersFor(listings, q.qty)),
         },
         note = total > q.r.cost and L.AH_PRICE_UP:format(Money(q.r.cost)) or nil,
     }, nil, function()
