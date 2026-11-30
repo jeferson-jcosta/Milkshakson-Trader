@@ -22,8 +22,9 @@ local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
 local HOLD_H = 68           -- rows: name, description, then a line of action buttons
 local BOX_ROOM = 346        -- list box height inside its padding (PH + TOP_Y + 6 - 44 - 8)
-local PW, PH = 480, 548
-local TOP_Y = -156          -- first row
+local PW, PH = 480, 572
+local TOP_Y = -180          -- first row
+local LIMIT_X = 140         -- money boxes of the two limits (from the labels' left)
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
 local QUICK_MAX = 40        -- quick scan: items searched one by one
 local PRICE_MAX = 6000      -- remembered usual prices
@@ -109,6 +110,17 @@ function F:Init(s)
     settings.ahMailSeen = settings.ahMailSeen or {}
     settings.ahPrice = settings.ahPrice or {}     -- itemID -> { p = usual price (qty-weighted median), t = time }
     if ns.Vendor then ns.Vendor:Init(s) end
+    F:HookLinks()
+end
+
+-- Shift+click on an item (bags, chat, anywhere the game links items) while
+-- "My search list" is open: the item goes into its box, as it would into the
+-- chat; Enter / Add puts it on the list. The chat keeps it when you are typing there.
+local hooked
+function F:HookLinks()
+    if hooked or not (hooksecurefunc and HandleModifiedItemClick) then return end
+    hooked = true
+    hooksecurefunc("HandleModifiedItemClick", function(link) F:LinkToList(link) end)
 end
 
 function F:Cut() return (settings.ahCutLearned or settings.ahCut or 5) / 100 end
@@ -1582,6 +1594,18 @@ local function AddFromBox()
     end
 end
 
+function F:LinkToList(link)
+    if not (watchFrame and watchFrame:IsShown() and type(link) == "string" and ItemFromText(link)) then return false end
+    if IsModifiedClick and not IsModifiedClick("CHATLINK") then return false end
+    local chat = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
+        or (ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow())
+    if chat and chat ~= watchFrame.input then return false end
+    watchFrame.input:SetText(link)
+    watchFrame.input:SetFocus()
+    RenderSuggest()
+    return true
+end
+
 local function AddFromCursor()
     local kind, id = Call("GetCursorInfo")
     if kind == "item" and id then
@@ -2281,12 +2305,8 @@ function F:Render()
     if rawget(panel.tabs.post, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, panel.tabs.post, 0, panel.tabW) end
     if rawget(panel.tabs.ignored, "real") and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, panel.tabs.ignored, 0, panel.tabW) end
     panel.gold:SetText(Money(Call("GetMoney") or 0))
-    if not panel.unit:HasFocus() then
-        panel.unit:SetText((settings.ahMinUnit or 0) > 0 and PlainMoney(settings.ahMinUnit) or "")
-    end
-    if not panel.budget:HasFocus() then
-        panel.budget:SetText((settings.ahMaxSpend or 0) > 0 and PlainMoney(settings.ahMaxSpend) or "")
-    end
+    panel.unit:Refresh()
+    panel.budget:Refresh()
     -- busy: only the goblin, the progress and Stop
     local busy = F:Busy()
     for _, b in ipairs({ panel.quick, panel.scan, panel.watch, panel.list }) do b:SetShown(not busy) end
@@ -2542,6 +2562,108 @@ Anchor = function()
     end
 end
 
+-- Money typed in three boxes, gold / silver / copper, each with its coin
+-- (like the game's money input). get() -> copper; set(copper) when Enter is
+-- pressed or the focus leaves. Boxes named <name>Gold / Silver / Copper.
+local COINS = { { "Gold", "Interface\\MoneyFrame\\UI-GoldIcon", 10000, 44, 9999999 },
+    { "Silver", "Interface\\MoneyFrame\\UI-SilverIcon", 100, 24, 99 },
+    { "Copper", "Interface\\MoneyFrame\\UI-CopperIcon", 1, 24, 99 } }
+
+local function MoneyBox(parent, name, get, set, tip)
+    local m = CreateFrame("Frame", name, parent)
+    m:SetSize(10, 18)
+    m.boxes = {}
+    local function Value()
+        local v, any = 0, false
+        for i, c in ipairs(COINS) do
+            local n = tonumber(m.boxes[i]:GetText() or "")
+            if n then any = true; v = v + math.min(n, c[5]) * c[3] end
+        end
+        return any and v or 0
+    end
+    local function Commit()
+        local v = Value()
+        if v ~= (get() or 0) then set(v) end
+        m:Refresh()
+    end
+    local prev, width = nil, 0
+    for i, c in ipairs(COINS) do
+        local b = CreateFrame("EditBox", name .. c[1], m, "InputBoxTemplate")
+        b:SetSize(c[4], 18)
+        b:SetAutoFocus(false)
+        if b.SetNumeric then b:SetNumeric(true) end
+        b:SetMaxLetters(i == 1 and 7 or 2)
+        b:SetJustifyH("RIGHT")
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 8, 0) else b:SetPoint("LEFT", m, "LEFT", 6, 0) end
+        local icon = m:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(13, 13)
+        icon:SetTexture(c[2])
+        icon:SetPoint("LEFT", b, "RIGHT", 2, 0)
+        b.coin = icon
+        b:SetScript("OnEnterPressed", function(self) Commit(); self:ClearFocus() end)
+        b:SetScript("OnEditFocusLost", function() Commit() end)
+        b:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        b:SetScript("OnTabPressed", function()
+            local nb = m.boxes[i % #COINS + 1]
+            if nb then nb:SetFocus() end
+        end)
+        if tip then
+            b:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(tip, 1, 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+        m.boxes[i] = b
+        width = width + (prev and 8 or 6) + c[4] + 15
+        prev = icon
+    end
+    m:SetWidth(width)
+    -- show the saved value (empty boxes for 0), unless one is being typed in
+    function m:Refresh()
+        for _, b in ipairs(self.boxes) do if b:HasFocus() then return end end
+        local v = get() or 0
+        for i, c in ipairs(COINS) do
+            local n = math.floor(v / c[3])
+            if i > 1 then n = n % 100 end
+            self.boxes[i]:SetText((v > 0 and n > 0) and tostring(n) or "")
+        end
+    end
+    function m:Value() return Value() end
+    -- missing value: the boxes turn red until filled
+    function m:Warn(on)
+        for _, b in ipairs(self.boxes) do
+            if b.SetTextColor then b:SetTextColor(1, on and 0.3 or 1, on and 0.3 or 1) end
+        end
+        if not rawget(self, "warnBg") then
+            self.warnBg = self:CreateTexture(nil, "BACKGROUND")
+            self.warnBg:SetPoint("TOPLEFT", -2, 3)
+            self.warnBg:SetPoint("BOTTOMRIGHT", 2, -3)
+            self.warnBg:SetColorTexture(1, 0.1, 0.1, 0.35)
+        end
+        self.warnBg:SetShown(on and true or false)
+    end
+    return m
+end
+F.MoneyBox = MoneyBox
+
+-- Searches need both limits typed first (max per buy, profit per item):
+-- false + the boxes marked red and a message when one is missing.
+function F:NeedLimits()
+    local spend, unit = (settings.ahMaxSpend or 0) > 0, (settings.ahMinUnit or 0) > 0
+    if panel and panel.budget then
+        panel.budget:Warn(not spend)
+        panel.unit:Warn(not unit)
+    end
+    if spend and unit then return true end
+    Say(L.AH_NEED_LIMITS)
+    if panel and panel.status then panel.status:SetText("|cffff4040" .. L.AH_NEED_LIMITS .. "|r") end
+    local box = (not spend and panel and panel.budget) or (panel and panel.unit)
+    if box and box.boxes then box.boxes[(not spend) and 1 or 2]:SetFocus() end
+    return false
+end
+
 local function BuildPanel()
     panel = CreateFrame("Frame", "MilkshaksonTraderAH", AuctionHouseFrame or UIParent, "BackdropTemplate")
     panel:SetSize(PW, PH)
@@ -2578,7 +2700,7 @@ local function BuildPanel()
     panel.quick:SetSize((PW - 26) / 2, 22)
     panel.quick:SetPoint("TOPLEFT", 10, -30)
     panel.quick:SetText(L.AH_QUICK)
-    panel.quick:SetScript("OnClick", function() F:QuickScan() end)
+    panel.quick:SetScript("OnClick", function() if F:NeedLimits() then F:QuickScan() end end)
     panel.quick:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(L.AH_QUICK_TIP, 1, 1, 1, 1, true)
@@ -2588,12 +2710,13 @@ local function BuildPanel()
     panel.scan = CreateFrame("Button", "MilkshaksonTraderAHScan", panel, "UIPanelButtonTemplate")
     panel.scan:SetSize((PW - 26) / 2, 22)
     panel.scan:SetPoint("LEFT", panel.quick, "RIGHT", 6, 0)
-    panel.scan:SetScript("OnClick", function() F:Scan() end)
+    panel.scan:SetScript("OnClick", function() if F:NeedLimits() then F:Scan() end end)
     panel.watch = CreateFrame("Button", "MilkshaksonTraderAHWatch", panel, "UIPanelButtonTemplate")
     panel.watch:SetSize((PW - 26) / 2, 22)
     panel.watch:SetPoint("TOPLEFT", 10, -56)
     panel.watch:SetText(L.AH_WATCH)
     panel.watch:SetScript("OnClick", function()
+        if not F:NeedLimits() then return end
         if panelTab == "market" then F:SearchMarket()
         elseif panelTab == "vendor" then ns.Vendor:Scan()
         else F:SearchWatch() end
@@ -2610,51 +2733,22 @@ local function BuildPanel()
     -- gold in the title bar, next to the gear
     panel.gold = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.gold:SetPoint("RIGHT", panel.theme, "LEFT", -10, 0)
-    -- your limits: money per buy and profit per item (typed like "50s", "1g 20s", "5c")
+    -- your limits (both needed before a search): money per buy and profit per
+    -- item, one per line, labels left and the gold/silver/copper boxes in one column
     local spend = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     spend:SetPoint("TOPLEFT", 12, -108)
     spend:SetText(L.AH_SPEND)
-    panel.budget = CreateFrame("EditBox", "MilkshaksonTraderAHBudget", panel, "InputBoxTemplate")
-    panel.budget:SetSize(80, 18)
-    panel.budget:SetPoint("LEFT", spend, "RIGHT", 8, 0)
-    panel.budget:SetAutoFocus(false)
-    local function Apply(self)
-        F:SetBudget(ParseMoney(self:GetText()) or 0)
-        self:ClearFocus()
-    end
-    panel.budget:SetScript("OnEnterPressed", Apply)
-    panel.budget:SetScript("OnEditFocusLost", function(self)
-        if (ParseMoney(self:GetText()) or 0) ~= (settings.ahMaxSpend or 0) then F:SetBudget(ParseMoney(self:GetText()) or 0) end
-    end)
-    panel.budget:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    panel.budget:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L.AH_SPEND_TIP, 1, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    panel.budget:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    panel.unit = CreateFrame("EditBox", "MilkshaksonTraderAHUnit", panel, "InputBoxTemplate")
-    panel.unit:SetSize(60, 18)
-    panel.unit:SetPoint("TOPRIGHT", -14, -105)
-    panel.unit:SetAutoFocus(false)
     local unitLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    unitLabel:SetPoint("RIGHT", panel.unit, "LEFT", -8, 0)
+    unitLabel:SetPoint("TOPLEFT", 12, -132)
     unitLabel:SetText(L.AH_UNIT)
-    local function SetUnit(self)
-        settings.ahMinUnit = math.max(0, ParseMoney(self:GetText()) or 0)
-        F:Reevaluate()
-    end
-    panel.unit:SetScript("OnEnterPressed", function(self) SetUnit(self); self:ClearFocus() end)
-    panel.unit:SetScript("OnEditFocusLost", function(self)
-        if (ParseMoney(self:GetText()) or 0) ~= (settings.ahMinUnit or 0) then SetUnit(self) end
-    end)
-    panel.unit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    panel.unit:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(L.AH_UNIT_TIP, 1, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    panel.unit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    panel.budget = MoneyBox(panel, "MilkshaksonTraderAHBudget",
+        function() return settings.ahMaxSpend end,
+        function(v) F:SetBudget(v); panel.budget:Warn(false) end, L.AH_SPEND_TIP)
+    panel.budget:SetPoint("LEFT", spend, "LEFT", LIMIT_X, 0)
+    panel.unit = MoneyBox(panel, "MilkshaksonTraderAHUnit",
+        function() return settings.ahMinUnit end,
+        function(v) settings.ahMinUnit = math.max(0, v); panel.unit:Warn(false); F:Reevaluate() end, L.AH_UNIT_TIP)
+    panel.unit:SetPoint("LEFT", unitLabel, "LEFT", LIMIT_X, 0)
     panel.tabs = {}
     local TAB_W = math.floor((PW - 20 - 20) / 6)
     panel.tabW = TAB_W
@@ -2669,7 +2763,7 @@ local function BuildPanel()
         if not real then
             b = b or CreateFrame("Button", name, panel, "UIPanelButtonTemplate")
             b:SetSize(TAB_W, 22)
-            b:SetPoint("TOPLEFT", x, -128)
+            b:SetPoint("TOPLEFT", x, -152)
         else
             b:SetPoint("BOTTOMLEFT", panel, "TOPLEFT", x, TOP_Y + 4)   -- on the box's top border
             b.real = true

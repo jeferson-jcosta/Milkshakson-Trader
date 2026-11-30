@@ -1,6 +1,9 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Shift+click an item to put it on your search list**: with "My search list" open, Shift+click an item in your bags (or a link in chat) and it goes into the box, as it would into the chat; Enter or Add puts it on the list. While you are typing in the chat, the chat keeps the link.
+- **Max per buy and Profit/item at least are typed in gold / silver / copper boxes** with the coin icons, one per line and aligned (the AH panel is 24 px taller).
+- **Both limits are required before searching**: Find bargains, Full scan, Search my list, Search popular and Find under vendor price ask for them first (the empty boxes turn red).
 - **Never buys from you or your alts.** Bargains and purchases stop below any price where another of your characters is selling (the game buys the cheapest units first, so it would take theirs): stackable items use the game's "your account sells here" flag, single auctions also the seller name, the full scan the seller names. Your characters = the ones that logged in with Trader and the ones in your trade history. If the cheapest units are yours, nothing is bought.
 - **Purchase window: "You pay" in a big highlighted band** (red when your gold doesn't cover it), plus **who sells**: the seller's name for single auctions; for stackable items the game gives no names, only how many sellers - shown as "up to N" - always marked "not you or your alts". The Vendor tab's purchases show your gold after the buy too.
 - **Theme switch in the title bar** of the Trader windows (history, AH panel, search list): the crest of the current colors, next to the gear. Click switches Alliance / Horde, right click goes back to your faction (same setting as Options > Appearance). The title bar buttons are now in the same order and spacing in every window (… theme, gear, close), and the history window's "Options" text button became the gear.
