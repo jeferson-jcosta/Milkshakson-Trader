@@ -1,6 +1,8 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Close button** on the AH panel (it can be open without the Auction House, e.g. with /tr ah).
+- **Create macro** (Options > Auction House, or `/tr macro`): a "Trader AH" macro that targets the nearest auctioneer, in the game's language. Put it on your bar, press it, then talk to the auctioneer (right-click or the "Interact with target" key): the AH opens with the panel. The game only opens the AH when you talk to the auctioneer yourself.
 - Internal: records when an auction sells ("a buyer has been found") and when its mails arrive (sale pending / money), to learn how long the gold takes on this server. Nothing is shown yet.
 - Buttons under the bought items say what they do: **Mark as sold** and **Stop selling** (were "Sold" / "Won't sell", which read like a status). In the Alliance theme the buttons inside list rows have a thin dim edge, so they look like buttons and not like text (the other buttons stay as they were).
 - **The AH panel no longer covers other addons' windows** on the right of the Auction House: it sits after the ProfessionShoppingList window and side tabs and Auctionator's item history when they are shown, and moves along when they open or close (found at run time; none of them is needed). Drag the panel to move it: it stays beside the AH where you leave it. Options > Auction House: "AH panel: automatic place".

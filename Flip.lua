@@ -2436,6 +2436,31 @@ local function HookDocked()
     end
 end
 
+-- Macro "Trader AH": targets the nearest auctioneer (the player still talks to
+-- him: right-click or the "Interact with target" key; the AH panel opens with
+-- the AH). The NPC name is in the game client's language, not the addon's:
+-- it has to match the names the game shows.
+local AUCTIONEER = { ptBR = "Leiloeiro", deDE = "Auktionator", frFR = "Commissaire-priseur",
+    esES = "Subastador", esMX = "Subastador" }
+F.MACRO_NAME = "Trader AH"
+function F:MakeMacro()
+    if Call("InCombatLockdown") then Say(L.MACRO_COMBAT); return end
+    local who = AUCTIONEER[Call("GetLocale") or ""] or "Auctioneer"
+    local body = "/target " .. who
+    local icon = "INV_Misc_Coin_01"
+    local idx = Call("GetMacroIndexByName", F.MACRO_NAME) or 0
+    local ok, err
+    if idx > 0 then
+        ok, err = pcall(EditMacro, idx, F.MACRO_NAME, icon, body)
+    else
+        ok, err = pcall(CreateMacro, F.MACRO_NAME, icon, body, false)
+        if ok and not err then ok, err = false, L.MACRO_FULL end   -- no index back: no free slot
+    end
+    if not ok then Say(L.MACRO_FAIL:format(tostring(err))); return end
+    Say(L.MACRO_DONE:format(F.MACRO_NAME, who))
+    if ShowMacroFrame then pcall(ShowMacroFrame) end
+end
+
 function F:ResetPanel()
     settings.ahPanelPos = nil
     Anchor()
@@ -2489,8 +2514,12 @@ local function BuildPanel()
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
     if ns.Theme then ns.Theme:Skin(title, "title") end
+    -- close (the panel can also be open without the AH: /tr ah, Options)
+    panel.close = CreateFrame("Button", "MilkshaksonTraderAHClose", panel, "UIPanelCloseButton")
+    panel.close:SetPoint("TOPRIGHT", 0, 0)
+    panel.close:SetScript("OnClick", function() panel:Hide() end)
     panel.gear = GearButton(panel)
-    panel.gear:SetPoint("TOPRIGHT", -8, -7)
+    panel.gear:SetPoint("RIGHT", panel.close, "LEFT", 0, 0)
     panel.quick = CreateFrame("Button", "MilkshaksonTraderAHQuick", panel, "UIPanelButtonTemplate")
     panel.quick:SetSize((PW - 26) / 2, 22)
     panel.quick:SetPoint("TOPLEFT", 10, -30)

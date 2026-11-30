@@ -52,6 +52,10 @@ function ns:BuildOptions(db)
     UI:Buttons(p, {
         { L.CFG_AH_PANEL_RESET, function() ns.Flip:ResetPanel() end },
     })
+    UI:Note(p, L.CFG_MACRO_NOTE)
+    UI:Buttons(p, {
+        { L.CFG_MACRO, function() ns.Flip:MakeMacro() end },
+    })
 
     UI:Section(p, L.CFG_DATA)
     UI:Note(p, L.CFG_DATA_NOTE)
