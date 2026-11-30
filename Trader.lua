@@ -547,10 +547,7 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
     elseif msg == "status" then
         ns:Status()
     elseif msg == "ah" or msg == "flip" then
-        ns.Flip:Toggle()
-    elseif msg == "macro" then
-        ns.Flip:MakeMacro()
-    elseif msg:match("^watch") then
+        ns.Flip:Toggle()    elseif msg:match("^watch") then
         local id = tonumber(msg:match("item:(%d+)") or msg:match("(%d+)"))
         if id then
             ns.Flip:WatchToggle(id)
