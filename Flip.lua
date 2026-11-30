@@ -2301,11 +2301,64 @@ function F:RowTooltip(owner, e)
     GameTooltip:Show()
 end
 
-local function Anchor()
+-- Other addons dock things on the right side of the Auction House too
+-- (ProfessionShoppingList: side tabs and its window; Auctionator: item history).
+-- The panel goes right after the last one that is shown there, so nothing
+-- overlaps. Found at run time by their global names; none of them is needed.
+local DOCKED = { "PSLTrackingWindow", "AuctionHouseFrameTabSideBar", "AuctionatorItemHistoryFrame" }
+local function DockX(ahf)
+    local edge = ahf:GetRight()
+    if not edge then return 4 end
+    local right = edge
+    local function Take(f)
+        if not (f and f ~= panel and f.IsVisible and f:IsVisible() and f.GetLeft) then return end
+        local l, r = f:GetLeft(), f:GetRight()
+        -- only what starts at the AH's right edge (a window moved elsewhere is not in the way)
+        if l and r and l >= edge - 40 and l <= right + 12 and r > right then right = r end
+    end
+    for _, name in ipairs(DOCKED) do
+        local f = _G[name]
+        Take(f)
+        if f and type(f.Tabs) == "table" then
+            for _, t in pairs(f.Tabs) do if type(t) == "table" then Take(t) end end
+        end
+    end
+    return math.floor(right - edge + 0.5) + 4
+end
+
+local hooked = {}
+local Anchor
+-- when one of them shows or hides, the panel moves along (hooks only add, never replace)
+local function HookDocked()
+    for _, name in ipairs(DOCKED) do
+        local f = _G[name]
+        if f and not hooked[f] and f.HookScript then
+            hooked[f] = true
+            local again = function() if panel and panel:IsShown() then Anchor() end end
+            f:HookScript("OnShow", again)
+            f:HookScript("OnHide", again)
+        end
+    end
+end
+
+function F:ResetPanel()
+    settings.ahPanelPos = nil
+    Anchor()
+    Say(L.AH_PANEL_RESET)
+end
+
+Anchor = function()
+    if not panel then return end
+    HookDocked()
     panel:ClearAllPoints()
     if AuctionHouseFrame then
         panel:SetParent(AuctionHouseFrame)
-        panel:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 4, 0)
+        local pos = settings.ahPanelPos   -- moved by the player: kept beside the AH where he left it
+        if pos then
+            panel:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", pos.x, pos.y)
+        else
+            panel:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", DockX(AuctionHouseFrame), 0)
+        end
     else
         panel:SetParent(UIParent)
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -2323,6 +2376,20 @@ local function BuildPanel()
     end
     if ns.Theme then ns.Theme:Skin(panel, "window", 240) end
     panel:EnableMouse(true)
+    -- drag it anywhere (it stays beside the AH where you leave it); Options: back to automatic
+    panel:SetMovable(true)
+    panel:SetClampedToScreen(true)
+    panel:RegisterForDrag("LeftButton")
+    panel:SetScript("OnDragStart", panel.StartMoving)
+    panel:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local ahf = AuctionHouseFrame
+        local l, t = self:GetLeft(), self:GetTop()
+        if ahf and l and t and ahf:GetRight() and ahf:GetTop() then
+            settings.ahPanelPos = { x = math.floor(l - ahf:GetRight() + 0.5), y = math.floor(t - ahf:GetTop() + 0.5) }
+        end
+        Anchor()
+    end)
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
@@ -2623,6 +2690,8 @@ function F:OnEvent(event, ...)
         -- something bought is in the bags: open on the Post tab
         if F:ToPost() > 0 then panelTab = "post"; offset = 0 end
         if settings.ahPanel then F:Toggle(true) end
+        -- other addons dock their frames on this same event: place the panel again after them
+        C_Timer.After(0.3, function() if panel and panel:IsShown() then Anchor() end end)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         if panel then panel:Hide() end
         if watchFrame and watchFrame:IsShown() and watchFrame:GetPoint() and select(2, watchFrame:GetPoint()) == panel then

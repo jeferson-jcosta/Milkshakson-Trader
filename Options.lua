@@ -48,6 +48,10 @@ function ns:BuildOptions(db)
         { L.CFG_AH_LIST, function() ns.Flip:ToggleWatchFrame(true) end },
         { L.CFG_AH_PROBE, function() ns:ProbeAH("") end },
     })
+    UI:Note(p, L.CFG_AH_PANEL_POS)
+    UI:Buttons(p, {
+        { L.CFG_AH_PANEL_RESET, function() ns.Flip:ResetPanel() end },
+    })
 
     UI:Section(p, L.CFG_DATA)
     UI:Note(p, L.CFG_DATA_NOTE)
