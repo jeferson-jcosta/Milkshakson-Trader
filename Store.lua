@@ -62,7 +62,7 @@ end
 -- The trade history is always kept for the account; the window shows the
 -- character's own trades unless settings.historyAll.
 ---------------------------------------------------------------------------
-S.PROFILE_KEYS = { ahWatch = true, ahIgnore = true, ahHold = true, vdHold = true, ahMailSeen = true }
+S.PROFILE_KEYS = { ahWatch = true, ahIgnore = true, ahHold = true, vdHold = true, ahMailSeen = true, ahKeep = true }
 -- what a new character profile starts with (copied from the account): preferences, not purchases
 local COPY_TO_CHAR = { ahWatch = true, ahIgnore = true }
 

@@ -18,7 +18,9 @@ Only the game's own trade window is used. No other addon needed.
 
 At the Auction House a panel opens beside it: buy & resell suggestions (Whole AH, Popular, My list) and the **Vendor** tab — items listed for less than an NPC vendor pays. Buy them (you confirm every purchase), take them from the mailbox, and at any merchant the button "Sell AH buys" sells only what you bought for this.
 
-**Profile** (Options): the same lists for the whole account, or separate lists per character (My list, Ignored, bought items).
+Every tab can be **sorted** (name, profit, price, quantity, most recent) and **grouped by type** (the game's item type: Recipe - Tailoring, Trade Goods - Cloth, Quest...). The **To use** tab keeps the items you will use yourself (recipes, cloth for first aid...): they are never offered for sale.
+
+**Profile** (Options): the same lists for the whole account, or separate lists per character (My list, Ignored, bought items, To use).
 
 ## Commands
 

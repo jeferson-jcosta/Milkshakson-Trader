@@ -16,13 +16,15 @@ local PREFIX = "|cff33ff99[Trader]|r "
 local SCAN_COOLDOWN = 15 * 60
 local CHUNK = 500
 local TOP = 50
-local ROWS = 8
+local ROWS = 10              -- row frames (tall rows + group headers that fit in the box)
 local QualityColor
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
 local HOLD_H = 68           -- rows: name, description, then a line of action buttons
-local BOX_ROOM = 346        -- list box height inside its padding (PH + TOP_Y + 6 - 44 - 8)
-local PW, PH = 480, 572
+local GROUP_H = 22          -- group header rows ("Group by: type")
+local BOX_ROOM = 346        -- list box height inside its padding (PH + TOP_Y + 6 - FOOT - 8)
+local FOOT = 66             -- under the list box: Show / rows line, Sort / Group line, message
+local PW, PH = 530, 594
 local TOP_Y = -180          -- first row
 local LIMIT_X = 140         -- money boxes of the two limits (from the labels' left)
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
@@ -36,6 +38,7 @@ F.DEFAULTS = {
     ahMinPct = 10,        -- % of the money spent
     ahMinUnit = 0,        -- copper of profit per item bought (0 = off)
     ahOnlyFlips = false,  -- Popular / My list: show only what you can flip now
+    ahGroup = "none",     -- list rows grouped: "none" | "type" (the game's item type / subtype)
     ahDuration = 1,       -- 1/2/3 = shortest/middle/longest
     ahMaxSpend = 0,       -- copper, 0 = all the gold on the character ("Spend now" box)
     ahLastScan = 0,
@@ -108,6 +111,8 @@ function F:Init(s)
     settings.ahHold = settings.ahHold or {}
     settings.ahIgnore = settings.ahIgnore or {}   -- itemID -> { name, t }: never suggested again
     settings.ahMailSeen = settings.ahMailSeen or {}
+    settings.ahKeep = settings.ahKeep or {}       -- itemID -> { name, t, qty, cost, from }: "To use" tab, never sold
+    settings.ahSort = settings.ahSort or {}       -- tab -> sort key ("default", "name", "profit", "price", "qty", "recent")
     settings.ahPrice = settings.ahPrice or {}     -- itemID -> { p = usual price (qty-weighted median), t = time }
     if ns.Vendor then ns.Vendor:Init(s) end
     F:HookLinks()
@@ -1595,11 +1600,20 @@ local function AddFromBox()
 end
 
 function F:LinkToList(link)
-    if not (watchFrame and watchFrame:IsShown() and type(link) == "string" and ItemFromText(link)) then return false end
+    local id = type(link) == "string" and ItemFromText(link)
+    if not id then return false end
+    local listOpen = watchFrame and watchFrame:IsShown()
+    local keepOpen = panel and panel:IsShown() and panelTab == "keep"
+    if not (listOpen or keepOpen) then return false end
     if IsModifiedClick and not IsModifiedClick("CHATLINK") then return false end
     local chat = (ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow())
         or (ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow())
-    if chat and chat ~= watchFrame.input then return false end
+    if chat and not (listOpen and chat == watchFrame.input) then return false end
+    -- "To use" tab open (and no search list window): asks to keep it
+    if not listOpen then
+        if not F:IsKept(id) then F:Ask("keep", id) end
+        return true
+    end
     watchFrame.input:SetText(link)
     watchFrame.input:SetFocus()
     RenderSuggest()
@@ -1862,6 +1876,12 @@ local function Entries()
         wipe(entries)
         return ns.Vendor and ns.Vendor:Entries(entries) or entries
     end
+    if panelTab == "keep" then
+        wipe(entries)
+        for id, v in pairs(settings.ahKeep) do entries[#entries + 1] = { kind = "keep", itemID = id, v = v } end
+        table.sort(entries, function(a, b) return (a.v.t or 0) > (b.v.t or 0) end)
+        return entries
+    end
     if panelTab == "ignored" then
         wipe(entries)
         for _, x in ipairs(F:Ignored()) do entries[#entries + 1] = { kind = "ignored", itemID = x.id, v = x.v } end
@@ -2076,6 +2096,9 @@ local ASK = {
     holdIgnore = { "AH_ASK_IGNORE_TITLE", "AH_ACT_IGNORE", "AH_ASK_IGNORE_NOTE",
         function(id) F:HoldRemove(id, true); F:Ignore(id) end },
     vhold      = { "AH_ASK_HOLD_TITLE", "AH_ACT_REMOVE", "VD_HOLD_TIP", function(id) ns.Vendor:HoldRemove(id) end },
+    keep       = { "AH_ASK_KEEP_TITLE", "AH_ACT_USE", "AH_ASK_KEEP_NOTE", function(id) F:KeepAdd(id) end },
+    resell     = { "AH_ASK_RESELL_TITLE", "AH_ACT_RESELL", "AH_ASK_RESELL_NOTE", function(id) F:KeepRemove(id, true) end },
+    unkeep     = { "AH_ASK_UNKEEP_TITLE", "AH_ACT_REMOVE", "AH_ASK_UNKEEP_NOTE", function(id) F:KeepRemove(id) end },
 }
 function F:Ask(key, id)
     local d = ASK[key]
@@ -2147,6 +2170,147 @@ function F:HoldRemove(id, quiet)
     return true
 end
 
+---------------------------------------------------------------------------
+-- "To use" tab: items you keep for yourself (recipes, first aid cloth...).
+-- They leave the Post tab and the vendor sales and are never offered for sale.
+---------------------------------------------------------------------------
+function F:IsKept(id) return settings.ahKeep[id] ~= nil end
+
+function F:KeepAdd(id)
+    if not id or settings.ahKeep[id] then return false end
+    local k = { t = time(), name = ItemName(id) }
+    local h, v = settings.ahHold[id], ns.Vendor and settings.vdHold and settings.vdHold[id]
+    if h then
+        k.qty, k.cost, k.from = h.qty, h.cost, "hold"
+        k.hold = h                       -- kept as it was, to sell again later
+        settings.ahHold[id] = nil
+    elseif v then
+        k.qty, k.cost, k.from = v.qty, v.cost, "vhold"
+        k.hold = v
+        settings.vdHold[id] = nil
+    end
+    if k.name:find("^item:") and h and h.name then k.name = h.name end
+    settings.ahKeep[id] = k
+    Say(L.AH_KEEP_ADDED:format(ItemName(id)))
+    UpdateItem(id)
+    return true
+end
+
+-- out of the tab; resell = back where it came from (Post tab / vendor buys)
+function F:KeepRemove(id, resell)
+    local k = settings.ahKeep[id]
+    if not k then return false end
+    settings.ahKeep[id] = nil
+    if resell and k.hold then
+        if k.from == "vhold" then settings.vdHold[id] = k.hold else settings.ahHold[id] = k.hold end
+        Say(L.AH_KEEP_RESELL_DONE:format(ItemName(id)))
+    else
+        Say(L.AH_KEEP_REMOVED:format(ItemName(id)))
+    end
+    UpdateItem(id)
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Sort and group the rows of a tab.
+-- Sort keys: default (the tab's own order), name, profit, price, qty, recent;
+-- missing values go last. Group "type": the game's item type and, for trade
+-- goods and recipes, its subtype (Cloth, Herb / Tailoring, First Aid...),
+-- from C_Item.GetItemInfoInstant.
+---------------------------------------------------------------------------
+F.SORTS = { "default", "name", "profit", "price", "qty", "recent" }
+F.GROUPS = { "none", "type" }
+local SUBTYPED = { [7] = true, [9] = true }   -- trade goods, recipes: the subtype says the profession
+
+local function SortValue(e, key)
+    local r, h = e.r, e.h or (e.v and e.v.hold) or nil
+    if key == "name" then return ItemName(e.itemID):lower() end
+    if key == "profit" then return r and r.profit end
+    if key == "price" then
+        if r and r.maxPrice then return r.maxPrice end
+        local lad = ladders[e.itemID]
+        if lad and lad[1] then return lad[1].price end
+        if h and (h.qty or 0) > 0 then return math.floor((h.cost or 0) / h.qty) end
+        if e.m and e.m.mean then return e.m.mean end
+        return nil
+    end
+    if key == "qty" then return (r and r.qty) or (h and h.qty) or (e.v and e.v.qty) or nil end
+    if key == "recent" then return (h and h.time) or (e.v and e.v.t) or nil end
+end
+local ASC = { name = true, price = true }
+
+function F:GroupOf(id)
+    local _, itype, isub, _, _, classID, subID = Call("C_Item.GetItemInfoInstant", id)
+    if not classID then return "~", L.AH_GROUP_OTHER end
+    local cname = (L.ITEM_CLASS and L.ITEM_CLASS[classID]) or NonEmpty(itype) or L.AH_GROUP_OTHER
+    if SUBTYPED[classID] and subID then
+        local sname = (L.ITEM_SUBCLASS and L.ITEM_SUBCLASS[classID] and L.ITEM_SUBCLASS[classID][subID]) or NonEmpty(isub)
+        if sname and sname ~= cname then return cname .. " - " .. sname, cname .. " - " .. sname end
+    end
+    return cname, cname
+end
+
+-- list -> list sorted by the tab's key, with { kind = "group" } headers when grouped
+function F:Arrange(list, tab)
+    local key = settings.ahSort[tab] or "default"
+    if key ~= "default" then
+        for i, e in ipairs(list) do e.n0 = i end
+        table.sort(list, function(a, b)
+            local va, vb = SortValue(a, key), SortValue(b, key)
+            if va == nil or vb == nil then
+                if va ~= vb then return va ~= nil end
+                return a.n0 < b.n0
+            end
+            if va == vb then return a.n0 < b.n0 end
+            if ASC[key] then return va < vb end
+            return va > vb
+        end)
+    end
+    if settings.ahGroup ~= "type" or #list == 0 then return list end
+    local groups, order = {}, {}
+    for _, e in ipairs(list) do
+        local gk, label = F:GroupOf(e.itemID)
+        local g = groups[gk]
+        if not g then g = { key = gk, label = label, items = {} }; groups[gk] = g; order[#order + 1] = g end
+        g.items[#g.items + 1] = e
+    end
+    table.sort(order, function(a, b) return a.key:lower() < b.key:lower() end)
+    local out = {}
+    for _, g in ipairs(order) do
+        out[#out + 1] = { kind = "group", label = g.label, n = #g.items }
+        for _, e in ipairs(g.items) do out[#out + 1] = e end
+    end
+    return out
+end
+
+-- Sort / Group buttons: a menu with the choices (cycles when the game has no menus)
+local function Choose(owner, title, keys, cur, labels, onPick)
+    if MenuUtil and MenuUtil.CreateContextMenu then
+        MenuUtil.CreateContextMenu(owner, function(_, root)
+            root:CreateTitle(title)
+            for _, k in ipairs(keys) do
+                root:CreateRadio(labels[k], function() return cur() == k end, function() onPick(k) end)
+            end
+        end)
+        return
+    end
+    local now, nxt = cur(), keys[1]
+    for i, k in ipairs(keys) do if k == now then nxt = keys[i % #keys + 1] end end
+    onPick(nxt)
+end
+
+function F:SetSort(key)
+    settings.ahSort[panelTab] = key
+    offset = 0
+    F:Render()
+end
+
+function F:SetGroup(key)
+    settings.ahGroup = key
+    offset = 0
+    F:Render()
+end
+
 -- The action buttons under a row's texts (built once per row): small, each
 -- with the game's icon for what it does. Which ones show depends on the row
 -- (RowActs); "main" is the row's own button (Buy / Check / Restore).
@@ -2167,14 +2331,24 @@ local ACTS = {
         click = function(id) F:Ask("ignore", id) end },
     { key = "vremove", icon = "Interface\\Buttons\\UI-StopButton", text = "AH_ACT_REMOVE", tip = "VD_HOLD_TIP",
         click = function(id) F:Ask("vhold", id) end },
+    { key = "use", icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up", text = "AH_ACT_USE", tip = "AH_ACT_USE_TIP",
+        click = function(id) F:Ask("keep", id) end },
+    { key = "resell", icon = "Interface\\MoneyFrame\\UI-GoldIcon", text = "AH_ACT_RESELL", tip = "AH_ACT_RESELL_TIP",
+        click = function(id) F:Ask("resell", id) end },
+    { key = "unkeep", icon = "Interface\\Buttons\\UI-StopButton", text = "AH_ACT_REMOVE", tip = "AH_ACT_UNKEEP_TIP",
+        click = function(id) F:Ask("unkeep", id) end },
 }
 F.ACTS = ACTS
 
 -- Left to right, by kind of row (every tab has Search AH).
 local function RowActs(e)
     local k = e.kind
-    if k == "hold" then return { "sell", "search", "sold", "keep" } end
-    if k == "vhold" then return { "search", "vremove" } end
+    if k == "hold" then return { "sell", "search", "sold", "use", "keep" } end
+    if k == "vhold" then return { "search", "use", "vremove" } end
+    if k == "keep" then
+        if e.v and e.v.hold then return { "search", "resell", "unkeep" } end
+        return { "search", "unkeep" }
+    end
     if k == "ignored" then return { "main", "search" } end
     local t = { "main", "search" }
     if k ~= "vendor" then t[#t + 1] = F:IsWatched(e.itemID) and "unwatch" or "add" end
@@ -2230,24 +2404,27 @@ end
 -- own button (when its kind uses one) goes first.
 function F:RowActions(row, e)
     local a = row.acts
-    local on, prev = {}, nil
-    local function Put(b)
-        b:ClearAllPoints()
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0) else b:SetPoint("LEFT", a, "LEFT", 0, 0) end
-        prev = b
-    end
+    local on, list = {}, {}
     for _, k in ipairs(RowActs(e)) do
         if k == "main" then
             if row.btn:IsShown() then
                 local fs = row.btn.GetFontString and row.btn:GetFontString()
                 local w = fs and tonumber(fs:GetStringWidth()) or 0
                 row.btn:SetSize(math.max(70, math.floor(w + 22)), 20)
-                Put(row.btn)
+                list[#list + 1] = row.btn
             end
         else
             on[k] = true
-            Put(a[k])
+            list[#list + 1] = a[k]
         end
+    end
+    -- aligned to the right, same order left to right
+    local prev
+    for i = #list, 1, -1 do
+        local b = list[i]
+        b:ClearAllPoints()
+        if prev then b:SetPoint("RIGHT", prev, "LEFT", -5, 0) else b:SetPoint("RIGHT", a, "RIGHT", 0, 0) end
+        prev = b
     end
     for _, d in ipairs(ACTS) do a[d.key]:SetShown(on[d.key] or false) end
     if e.kind ~= "hold" then a.under = nil end
@@ -2276,7 +2453,7 @@ function F:Render()
             end
         end
     end
-    offset = math.max(0, math.min(offset, #list - ROWS))
+    offset = math.max(0, math.min(offset, #list - 1))
     panel.status:SetText(Status())
     local left = F:ScanLeft()
     panel.scan:SetText(left > 0 and L.AH_SCAN_IN:format(math.ceil(left / 60)) or L.AH_SCAN)
@@ -2286,7 +2463,8 @@ function F:Render()
     local mktReady = ns.Market and ns.Market:Ready()
     panel.empty:SetText(panelTab == "list" and L.AH_LIST_EMPTY or panelTab == "ignored" and L.AH_IGNORE_EMPTY
         or panelTab == "market" and (mktReady and L.AH_MKT_EMPTY or L.AH_MKT_NEED)
-        or panelTab == "vendor" and L.VD_EMPTY or panelTab == "post" and L.AH_POST_EMPTY or L.AH_EMPTY)
+        or panelTab == "vendor" and L.VD_EMPTY or panelTab == "post" and L.AH_POST_EMPTY
+        or panelTab == "keep" and L.AH_KEEP_EMPTY or L.AH_EMPTY)
     if panelTab == "market" then
         panel.watch:SetText(L.AH_MKT_SEARCH)
         panel.watch:SetEnabled(mktReady and not searching and not quick and true or false)
@@ -2326,7 +2504,7 @@ function F:Render()
         end
         if #list > 0 then panel.empty:SetText(L.AH_ONLY_NONE) end   -- (else the tab's own empty text)
         list = only
-        offset = math.max(0, math.min(offset, #list - ROWS))
+        offset = math.max(0, math.min(offset, #list - 1))
         panel.empty:SetShown(#list == 0)
     end
     if busy then
@@ -2341,20 +2519,26 @@ function F:Render()
         panel.empty:SetText(L.AH_BUSY_NONE)
         panel.empty:SetShown(#list == 0)
     end
-    -- every row is tall (its buttons on a line of their own): as
-    -- many rows as fit in the box, scrolling stops when the last one is in view
+    -- sort / group (the tab's choice; not while busy: the finds come as they come)
+    panel.sortBtn:SetText(L.AH_SORT_BY:format(L.AH_SORTS[settings.ahSort[panelTab] or "default"]))
+    panel.groupBtn:SetText(L.AH_GROUP_BY:format(L.AH_GROUPS[settings.ahGroup or "none"]))
+    panel.arrange:SetShown(not busy)
+    if not busy then list = F:Arrange(list, panelTab) end
+    -- every item row is tall (its buttons on a line of their own), group headers
+    -- short: as many rows as fit in the box, scrolling stops when the last one is in view
+    local function H(e) return e.kind == "group" and GROUP_H or HOLD_H end
     if not busy then
         local room = BOX_ROOM
         local tail, used = 0, 0
         for k = #list, 1, -1 do
-            used = used + HOLD_H
+            used = used + H(list[k])
             if used > room then break end
             tail = tail + 1
         end
         offset = math.max(0, math.min(offset, #list - tail))
         shown, used = 0, 0
         for k = offset + 1, #list do
-            used = used + HOLD_H
+            used = used + H(list[k])
             if used > room or shown >= ROWS then break end
             shown = shown + 1
         end
@@ -2363,10 +2547,24 @@ function F:Render()
     for i = 1, ROWS do
         local row, e = rows[i], (i <= shown) and list[i + offset] or nil
         rowEntry[i] = e
-        if not e then
+        if e and e.kind == "group" then
+            -- group header: the type's name and how many items, no icon / buttons
+            row:Show()
+            row:SetHeight(GROUP_H)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", panel.box, "TOPLEFT", 4, -4 - y)
+            y = y + GROUP_H
+            for _, f in ipairs({ row.icon, row.iconBorder, row.name, row.line, row.btn, row.add, row.inList, row.ign, row.acts }) do f:Hide() end
+            row.head:SetText(L.AH_GROUP_HEAD:format(e.label, e.n))
+            row.head:Show()
+            row.headBar:Show()
+        elseif not e then
             row:Hide()
         else
             row:Show()
+            row.head:Hide()
+            row.headBar:Hide()
+            for _, f in ipairs({ row.icon, row.iconBorder, row.name, row.line }) do f:Show() end
             local tall = not busy   -- (busy: compact rows above the goblin)
             row:SetHeight(tall and HOLD_H or ROW_H)
             row:ClearAllPoints()
@@ -2405,6 +2603,19 @@ function F:Render()
                     row.btn:SetText(L.AH_MKT_CHECK)
                     row.btn:SetEnabled(not searching and not quick)
                 end
+            elseif e.kind == "keep" then
+                local v = e.v
+                local nm = ItemName(e.itemID)
+                if nm:find("^item:") and NonEmpty(v.name) then nm = v.name end
+                row.name:SetText(nm)
+                local bag = BagCount(e.itemID)
+                local when = date("%d/%m", v.t or 0)
+                if (v.qty or 0) > 0 then
+                    row.line:SetText(L.AH_KEEP_LINE_BOUGHT:format(v.qty, Money(v.cost or 0), when, bag))
+                else
+                    row.line:SetText(L.AH_KEEP_LINE:format(when, bag))
+                end
+                row.btn:Hide()
             elseif e.kind == "ignored" then
                 local nm = ItemName(e.itemID)
                 if nm:find("^item:") and NonEmpty(e.v.name) then nm = e.v.name end
@@ -2461,7 +2672,7 @@ end
 
 -- Hover: the game's item tooltip plus the prices the addon knows.
 function F:RowTooltip(owner, e)
-    if not e then return end
+    if not e or e.kind == "group" then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     if GameTooltip.SetItemByID then GameTooltip:SetItemByID(e.itemID) else GameTooltip:SetText(ItemName(e.itemID)) end
     local ladder = ladders[e.itemID]
@@ -2750,7 +2961,7 @@ local function BuildPanel()
         function(v) settings.ahMinUnit = math.max(0, v); panel.unit:Warn(false); F:Reevaluate() end, L.AH_UNIT_TIP)
     panel.unit:SetPoint("LEFT", unitLabel, "LEFT", LIMIT_X, 0)
     panel.tabs = {}
-    local TAB_W = math.floor((PW - 20 - 20) / 6)
+    local TAB_W = math.floor((PW - 20 - 24) / 7)
     panel.tabW = TAB_W
     -- real tabs (the game's top tab template) sitting on the list box; plain
     -- buttons with a gold bar if this client has no such template
@@ -2785,7 +2996,8 @@ local function BuildPanel()
     Tab("vendor", L.AH_TAB_VENDOR, 10 + (TAB_W + 4) * 2)
     Tab("list", L.AH_TAB_LIST, 10 + (TAB_W + 4) * 3)
     Tab("post", L.AH_TAB_POST, 10 + (TAB_W + 4) * 4)
-    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 5)
+    Tab("keep", L.AH_TAB_KEEP, 10 + (TAB_W + 4) * 5)
+    Tab("ignored", L.AH_TAB_IGNORED, 10 + (TAB_W + 4) * 6)
     panel.msg = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.msg:SetPoint("BOTTOMLEFT", 12, 10)
     panel.msg:SetPoint("RIGHT", -12, 0)
@@ -2794,7 +3006,7 @@ local function BuildPanel()
     -- the list: a bordered box with striped rows
     local box = CreateFrame("Frame", "MilkshaksonTraderAHBox", panel, "BackdropTemplate")
     box:SetPoint("TOPLEFT", 8, TOP_Y + 6)
-    box:SetPoint("BOTTOMRIGHT", -8, 44)
+    box:SetPoint("BOTTOMRIGHT", -8, FOOT)
     if box.SetBackdrop then
         box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 10,
@@ -2837,6 +3049,27 @@ local function BuildPanel()
         panel.showRadio[key] = rb
         prev = t
     end
+    -- Sort by / Group by (each tab keeps its own sort; the grouping is for all tabs)
+    panel.arrange = CreateFrame("Frame", nil, panel)
+    panel.arrange:SetSize(PW - 24, 22)
+    panel.arrange:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 2, -21)
+    local function Pick(name, w, onClick)
+        local b = CreateFrame("Button", name, panel.arrange, "UIPanelButtonTemplate")
+        b:SetSize(w, 20)
+        if b.SetNormalFontObject then b:SetNormalFontObject(GameFontHighlightSmall) end
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+    panel.sortBtn = Pick("MilkshaksonTraderAHSort", 170, function(self)
+        Choose(self, L.AH_SORT_TITLE, F.SORTS, function() return settings.ahSort[panelTab] or "default" end,
+            L.AH_SORTS, function(k) F:SetSort(k) end)
+    end)
+    panel.sortBtn:SetPoint("LEFT", panel.arrange, "LEFT", 0, 0)
+    panel.groupBtn = Pick("MilkshaksonTraderAHGroup", 170, function(self)
+        Choose(self, L.AH_GROUP_TITLE, F.GROUPS, function() return settings.ahGroup or "none" end,
+            L.AH_GROUPS, function(k) F:SetGroup(k) end)
+    end)
+    panel.groupBtn:SetPoint("LEFT", panel.sortBtn, "RIGHT", 6, 0)
     -- busy: a goblin walks back and forth in the list box
     panel.stop = CreateFrame("Button", "MilkshaksonTraderAHStop", panel, "UIPanelButtonTemplate")
     panel.stop:SetSize(PW - 20, 22)
@@ -2928,6 +3161,17 @@ local function BuildPanel()
             GameTooltip:Show()
         end)
         row.ign:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        -- group header (Group by: type): gold name + count over a thin bar
+        row.head = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.head:SetPoint("LEFT", 8, 0)
+        row.head:Hide()
+        row.headBar = row:CreateTexture(nil, "ARTWORK")
+        row.headBar:SetHeight(1)
+        row.headBar:SetPoint("BOTTOMLEFT", 6, 2)
+        row.headBar:SetPoint("BOTTOMRIGHT", -6, 2)
+        row.headBar:SetColorTexture(1, 0.82, 0, 0.35)
+        if ns.Theme then ns.Theme:Skin(row.headBar, "accent", 0.35) end
+        row.headBar:Hide()
         row.inList = row:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
         row.inList:SetPoint("CENTER", row.add, "CENTER", 0, 0)
         row.inList:SetText(L.AH_IN_LIST)
@@ -2942,6 +3186,7 @@ local function BuildPanel()
 end
 
 function F:Panel() return panel end
+function F.RowEntryAt(i) return rowEntry[i] end
 
 function F:Toggle(show)
     if not panel then BuildPanel() end

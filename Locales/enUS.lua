@@ -313,3 +313,40 @@ L.VD_SOLD        = "Sold %d item(s) to the vendor for %s - profit %s."
 L.VD_NPC         = "Vendor"
 L.VD_TIP_VENDOR  = "Vendor price"
 L.VD_TIP_GETS    = "Vendor pays"
+
+-- Sort / group / "To use" tab
+L.AH_TAB_KEEP    = "To use"
+L.AH_SORT_TITLE  = "Sort by"
+L.AH_SORT_BY     = "Sort: %s"
+L.AH_SORTS       = { default = "Standard", name = "Name", profit = "Profit", price = "Price", qty = "Quantity", recent = "Most recent" }
+L.AH_GROUP_TITLE = "Group by"
+L.AH_GROUP_BY    = "Group: %s"
+L.AH_GROUPS      = { none = "None", type = "Type (profession, quest...)" }
+L.AH_GROUP_HEAD  = "%s  |cff999999(%d)|r"
+L.AH_GROUP_OTHER = "Other"
+L.ITEM_CLASS     = { [0] = "Consumable", [1] = "Container", [2] = "Weapon", [3] = "Gem", [4] = "Armor", [5] = "Reagent",
+    [6] = "Projectile", [7] = "Trade Goods", [8] = "Item Enhancement", [9] = "Recipe", [11] = "Quiver", [12] = "Quest",
+    [13] = "Key", [15] = "Miscellaneous", [16] = "Glyph", [17] = "Battle Pet", [19] = "Profession" }
+L.ITEM_SUBCLASS  = {
+    [7] = { [1] = "Parts", [4] = "Jewelcrafting", [5] = "Cloth", [6] = "Leather", [7] = "Metal & Stone", [8] = "Cooking",
+        [9] = "Herb", [10] = "Elemental", [11] = "Other", [12] = "Enchanting", [16] = "Inscription", [17] = "Explosives and Devices" },
+    [9] = { [0] = "Book", [1] = "Leatherworking", [2] = "Tailoring", [3] = "Engineering", [4] = "Blacksmithing", [5] = "Cooking",
+        [6] = "Alchemy", [7] = "First Aid", [8] = "Enchanting", [9] = "Fishing", [10] = "Jewelcrafting", [11] = "Inscription" },
+}
+L.AH_ACT_USE     = "I'll use it"
+L.AH_ACT_USE_TIP = "You keep it for yourself (a recipe, cloth for first aid...): it moves to the \"To use\" tab and is never offered for sale."
+L.AH_ACT_RESELL  = "Sell again"
+L.AH_ACT_RESELL_TIP = "Back to the items you are selling (Post tab or vendor buys), with what you paid."
+L.AH_ACT_UNKEEP_TIP = "Takes it out of the \"To use\" tab. Nothing is deleted from your bags."
+L.AH_ASK_KEEP_TITLE = "Keep it to use"
+L.AH_ASK_KEEP_NOTE  = "It goes to the \"To use\" tab: out of the Post tab and the vendor sales, never offered for sale."
+L.AH_ASK_RESELL_TITLE = "Sell it again"
+L.AH_ASK_RESELL_NOTE  = "It goes back to the items you are selling, with what you paid."
+L.AH_ASK_UNKEEP_TITLE = "Remove from \"To use\""
+L.AH_ASK_UNKEEP_NOTE  = "It only leaves this tab; it stays in your bags."
+L.AH_KEEP_ADDED  = "%s: kept to use (\"To use\" tab)."
+L.AH_KEEP_REMOVED = "%s: removed from \"To use\"."
+L.AH_KEEP_RESELL_DONE = "%s: back to the items you are selling."
+L.AH_KEEP_LINE   = "Kept since %s - %d in your bags"
+L.AH_KEEP_LINE_BOUGHT = "Bought %d for %s - kept since %s - %d in your bags"
+L.AH_KEEP_EMPTY  = "Items you keep to use (recipes, cloth for first aid...) are never offered for sale. Add them with \"I'll use it\" on a bought item, or Shift+click an item in your bags while this tab is open."

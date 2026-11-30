@@ -146,7 +146,7 @@ L.AH_ACT_SEARCH_TIP = "Busca de novo só este item na Casa de Leilões (o preço
 L.AH_ACT_SEARCH_UNDER = "O mercado estava abaixo do seu custo: busque de novo para ver se subiu."
 L.AH_ACT_SOLD    = "Marcar vendido"
 L.AH_ACT_SOLD_TIP= "Você já vendeu (na mão, para um jogador...): sai da lista."
-L.AH_ACT_KEEP    = "Desistir de vender"
+L.AH_ACT_KEEP    = "Não vender"
 L.AH_ACT_KEEP_TIP= "Você vai ficar com ele (ou desistiu de vender): sai da lista. Nada é apagado da bolsa."
 L.AH_SEARCH_ONE  = "Buscando %s na Casa de Leilões..."
 L.AH_ROW_PAID    = "Você pagou cada"
@@ -312,3 +312,40 @@ L.VD_SOLD        = "Vendeu %d item(ns) ao vendedor por %s - lucro %s."
 L.VD_NPC         = "Vendedor"
 L.VD_TIP_VENDOR  = "Preço no vendedor"
 L.VD_TIP_GETS    = "Vendedor paga"
+
+-- Ordenar / agrupar / aba "Para usar"
+L.AH_TAB_KEEP    = "Para usar"
+L.AH_SORT_TITLE  = "Ordenar por"
+L.AH_SORT_BY     = "Ordem: %s"
+L.AH_SORTS       = { default = "Padrão", name = "Nome", profit = "Lucro", price = "Preço", qty = "Quantidade", recent = "Mais recentes" }
+L.AH_GROUP_TITLE = "Agrupar por"
+L.AH_GROUP_BY    = "Agrupar: %s"
+L.AH_GROUPS      = { none = "Nada", type = "Tipo (profissão, missão...)" }
+L.AH_GROUP_HEAD  = "%s  |cff999999(%d)|r"
+L.AH_GROUP_OTHER = "Outros"
+L.ITEM_CLASS     = { [0] = "Consumível", [1] = "Recipiente", [2] = "Arma", [3] = "Gema", [4] = "Armadura", [5] = "Reagente",
+    [6] = "Projétil", [7] = "Mercadorias", [8] = "Aprimoramento", [9] = "Receita", [11] = "Aljava", [12] = "Missão",
+    [13] = "Chave", [15] = "Diversos", [16] = "Glifo", [17] = "Mascote de batalha", [19] = "Profissão" }
+L.ITEM_SUBCLASS  = {
+    [7] = { [1] = "Peças", [4] = "Joalheria", [5] = "Tecido", [6] = "Couro", [7] = "Metal e Pedra", [8] = "Culinária",
+        [9] = "Planta", [10] = "Elemental", [11] = "Outros", [12] = "Encantamento", [16] = "Escrivania", [17] = "Explosivos e Dispositivos" },
+    [9] = { [0] = "Livro", [1] = "Couraria", [2] = "Alfaiataria", [3] = "Engenharia", [4] = "Ferraria", [5] = "Culinária",
+        [6] = "Alquimia", [7] = "Primeiros Socorros", [8] = "Encantamento", [9] = "Pesca", [10] = "Joalheria", [11] = "Escrivania" },
+}
+L.AH_ACT_USE     = "Vou usar"
+L.AH_ACT_USE_TIP = "Você fica com ele para usar (receita, tecido para primeiros socorros...): vai para a aba \"Para usar\" e nunca é oferecido para venda."
+L.AH_ACT_RESELL  = "Vender de novo"
+L.AH_ACT_RESELL_TIP = "Volta para os itens que você está vendendo (aba Postar ou compras para o vendedor), com o que você pagou."
+L.AH_ACT_UNKEEP_TIP = "Tira da aba \"Para usar\". Nada é apagado da bolsa."
+L.AH_ASK_KEEP_TITLE = "Guardar para usar"
+L.AH_ASK_KEEP_NOTE  = "Vai para a aba \"Para usar\": sai da aba Postar e das vendas ao vendedor, nunca é oferecido para venda."
+L.AH_ASK_RESELL_TITLE = "Vender de novo"
+L.AH_ASK_RESELL_NOTE  = "Volta para os itens que você está vendendo, com o que você pagou."
+L.AH_ASK_UNKEEP_TITLE = "Tirar de \"Para usar\""
+L.AH_ASK_UNKEEP_NOTE  = "Só sai desta aba; continua na sua bolsa."
+L.AH_KEEP_ADDED  = "%s: guardado para usar (aba \"Para usar\")."
+L.AH_KEEP_REMOVED = "%s: saiu de \"Para usar\"."
+L.AH_KEEP_RESELL_DONE = "%s: voltou para os itens à venda."
+L.AH_KEEP_LINE   = "Guardado desde %s - %d na bolsa"
+L.AH_KEEP_LINE_BOUGHT = "Comprou %d por %s - guardado desde %s - %d na bolsa"
+L.AH_KEEP_EMPTY  = "Itens que você guarda para usar (receitas, tecido para primeiros socorros...) nunca são oferecidos para venda. Adicione com \"Vou usar\" num item comprado, ou Shift+clique num item da bolsa com esta aba aberta."

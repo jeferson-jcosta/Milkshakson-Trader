@@ -1,6 +1,10 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Sort** every AH panel tab (button under the list): Standard, Name, Profit, Price, Quantity, Most recent. Each tab remembers its own.
+- **Group by type** (button beside it): rows under headers with the game's item type, and for trade goods and recipes the subtype - "Recipe - Tailoring", "Recipe - First Aid", "Trade Goods - Cloth", "Quest"...
+- **New tab "To use"**: items you keep for yourself (recipes, cloth for first aid...). "I'll use it" on a bought item (Post tab, vendor buys) moves it there - out of the Post tab and the vendor sales, never offered for sale; "Sell again" puts it back with what you paid. With the tab open, Shift+click an item in your bags to add it. Per profile.
+- The buttons under each row are **aligned to the right**. The AH panel is a bit wider (7 tabs) and taller (Sort / Group line).
 - **Shift+click an item to put it on your search list**: with "My search list" open, Shift+click an item in your bags (or a link in chat) and it goes into the box, as it would into the chat; Enter or Add puts it on the list. While you are typing in the chat, the chat keeps the link.
 - **Max per buy and Profit/item at least are typed in gold / silver / copper boxes** with the coin icons, one per line and aligned (the AH panel is 24 px taller).
 - **Both limits are required before searching**: Find bargains, Full scan, Search my list, Search popular and Find under vendor price ask for them first (the empty boxes turn red).
