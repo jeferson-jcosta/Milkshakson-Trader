@@ -2819,6 +2819,14 @@ local function MoneyBox(parent, name, get, set, tip)
         b:SetScript("OnEnterPressed", function(self) Commit(); self:ClearFocus() end)
         b:SetScript("OnEditFocusLost", function() Commit() end)
         b:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        -- typing in a coin: the empty smaller coins become 0 (1 gold -> 1 / 0 / 0)
+        b:SetScript("OnTextChanged", function(self, user)
+            if not user or (self:GetText() or "") == "" then return end
+            for j = i + 1, #COINS do
+                local nb = m.boxes[j]
+                if nb and (nb:GetText() or "") == "" then nb:SetText("0") end
+            end
+        end)
         b:SetScript("OnTabPressed", function()
             local nb = m.boxes[i % #COINS + 1]
             if nb then nb:SetFocus() end
@@ -2840,10 +2848,12 @@ local function MoneyBox(parent, name, get, set, tip)
     function m:Refresh()
         for _, b in ipairs(self.boxes) do if b:HasFocus() then return end end
         local v = get() or 0
+        local started = false   -- from the first coin with a value on, the smaller ones show 0
         for i, c in ipairs(COINS) do
             local n = math.floor(v / c[3])
             if i > 1 then n = n % 100 end
-            self.boxes[i]:SetText((v > 0 and n > 0) and tostring(n) or "")
+            if n > 0 then started = true end
+            self.boxes[i]:SetText((v > 0 and started) and tostring(n) or "")
         end
     end
     function m:Value() return Value() end
