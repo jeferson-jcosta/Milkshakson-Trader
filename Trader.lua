@@ -158,7 +158,7 @@ function ns:ShowExport()
         f:SetScript("OnDragStop", f.StopMovingOrSizing)
         tinsert(UISpecialFrames, "MilkshaksonTraderExport")
         local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        t:SetPoint("TOPLEFT", 10, -9)
+        t:SetPoint("TOPLEFT", 12, -10)
         f.title = t
         ns.Theme:Skin(t, "title")
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
@@ -306,6 +306,28 @@ local function Button(parent, text, w, onClick)
     return b
 end
 
+-- Title bar of every Trader window, same order and spacing everywhere:
+-- [title] ........ [extra] [theme] [gear] [x]   (all centered on the close button)
+function ns:TitleBar(f, closeName)
+    local close = CreateFrame("Button", closeName, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 0, 0)
+    local gear = CreateFrame("Button", nil, f)
+    gear:SetSize(20, 20)
+    gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+    gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    gear:SetScript("OnClick", function() ns:OpenOptions() end)
+    gear:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L.AH_OPTIONS_TIP)
+        GameTooltip:Show()
+    end)
+    gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    gear:SetPoint("RIGHT", close, "LEFT", -2, 0)
+    local theme = ns.Theme:Switch(f)
+    theme:SetPoint("RIGHT", gear, "LEFT", -6, 0)
+    return close, gear, theme
+end
+
 local function Build()
     frame = CreateFrame("Frame", "MilkshaksonTraderFrame", UIParent, "BackdropTemplate")
     frame:SetSize(W, H)
@@ -335,24 +357,20 @@ local function Build()
     frame:Hide()
 
     local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 10, -9)
+    title:SetPoint("TOPLEFT", 12, -10)
     title:SetText("Milkshakson - " .. L.TITLE)
     frame.title = title
     ns.Theme:Skin(title, "title")
 
-    local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 0, 0)
-
-    local opts = Button(frame, L.OPTIONS, 80, function() ns:OpenOptions() end)
-    opts:SetPoint("TOPRIGHT", -30, -6)
+    local _, _, theme = ns:TitleBar(frame)
     local exp = Button(frame, L.EXPORT, 80, function() ns:ShowExport() end)
-    exp:SetPoint("RIGHT", opts, "LEFT", -4, 0)
+    exp:SetPoint("RIGHT", theme, "LEFT", -10, 0)
     frame.exportButton = exp
     ns.Theme:Skin(frame, "tree")
 
     search = CreateFrame("EditBox", "MilkshaksonTraderSearch", frame, "SearchBoxTemplate")
     search:SetSize(W - 28 - 150, 20)
-    search:SetPoint("TOPLEFT", 14, -32)
+    search:SetPoint("TOPLEFT", 16, -34)
 
     -- this character's trades (default) or every character's
     local all = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")

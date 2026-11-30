@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Theme switch in the title bar** of the Trader windows (history, AH panel, search list): the crest of the current colors, next to the gear. Click switches Alliance / Horde, right click goes back to your faction (same setting as Options > Appearance). The title bar buttons are now in the same order and spacing in every window (… theme, gear, close), and the history window's "Options" text button became the gear.
 - **Close button** on the AH panel (it can be open without the Auction House, e.g. with /tr ah).- Internal: records when an auction sells ("a buyer has been found") and when its mails arrive (sale pending / money), to learn how long the gold takes on this server. Nothing is shown yet.
 - Buttons under the bought items say what they do: **Mark as sold** and **Stop selling** (were "Sold" / "Won't sell", which read like a status). In the Alliance theme the buttons inside list rows have a thin dim edge, so they look like buttons and not like text (the other buttons stay as they were).
 - **The AH panel no longer covers other addons' windows** on the right of the Auction House: it sits after the ProfessionShoppingList window and side tabs and Auctionator's item history when they are shown, and moves along when they open or close (found at run time; none of them is needed). Drag the panel to move it: it stays beside the AH where you leave it. Options > Auction House: "AH panel: automatic place".

@@ -17,7 +17,7 @@ local SCAN_COOLDOWN = 15 * 60
 local CHUNK = 500
 local TOP = 50
 local ROWS = 8
-local GearButton, QualityColor
+local QualityColor
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
 local HOLD_H = 68           -- rows: name, description, then a line of action buttons
@@ -1491,22 +1491,6 @@ local function AddFromCursor()
     end
 end
 
--- Gear in a window's title bar: the Trader options.
-GearButton = function(parent)
-    local b = CreateFrame("Button", nil, parent)
-    b:SetSize(20, 20)
-    b:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    b:SetScript("OnClick", function() if ns.OpenOptions then ns:OpenOptions() end end)
-    b:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(L.AH_OPTIONS_TIP)
-        GameTooltip:Show()
-    end)
-    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    return b
-end
-
 -- Scroll bar for the paged lists (rows + offset): drag the thumb, click the
 -- track or use the wheel on it. Hidden when everything fits.
 local function PageBar(parent, onScroll)
@@ -1591,9 +1575,7 @@ local function BuildWatch()
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_WATCH_TITLE)
     if ns.Theme then ns.Theme:Skin(title, "title") end
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 0, 0)
-    GearButton(f):SetPoint("RIGHT", close, "LEFT", 0, 0)
+    ns:TitleBar(f)
     local hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hint:SetPoint("TOPLEFT", 12, -30)
     hint:SetPoint("RIGHT", -12, 0)
@@ -2490,11 +2472,8 @@ local function BuildPanel()
     title:SetText(L.AH_TITLE)
     if ns.Theme then ns.Theme:Skin(title, "title") end
     -- close (the panel can also be open without the AH: /tr ah, Options)
-    panel.close = CreateFrame("Button", "MilkshaksonTraderAHClose", panel, "UIPanelCloseButton")
-    panel.close:SetPoint("TOPRIGHT", 0, 0)
+    panel.close, panel.gear, panel.theme = ns:TitleBar(panel, "MilkshaksonTraderAHClose")
     panel.close:SetScript("OnClick", function() panel:Hide() end)
-    panel.gear = GearButton(panel)
-    panel.gear:SetPoint("RIGHT", panel.close, "LEFT", 0, 0)
     panel.quick = CreateFrame("Button", "MilkshaksonTraderAHQuick", panel, "UIPanelButtonTemplate")
     panel.quick:SetSize((PW - 26) / 2, 22)
     panel.quick:SetPoint("TOPLEFT", 10, -30)
@@ -2530,7 +2509,7 @@ local function BuildPanel()
     panel.status:SetJustifyH("LEFT")
     -- gold in the title bar, next to the gear
     panel.gold = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.gold:SetPoint("RIGHT", panel.gear, "LEFT", -8, 0)
+    panel.gold:SetPoint("RIGHT", panel.theme, "LEFT", -10, 0)
     -- your limits: money per buy and profit per item (typed like "50s", "1g 20s", "5c")
     local spend = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     spend:SetPoint("TOPLEFT", 12, -108)
