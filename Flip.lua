@@ -2776,9 +2776,13 @@ end
 -- Money typed in three boxes, gold / silver / copper, each with its coin
 -- (like the game's money input). get() -> copper; set(copper) when Enter is
 -- pressed or the focus leaves. Boxes named <name>Gold / Silver / Copper.
-local COINS = { { "Gold", "Interface\\MoneyFrame\\UI-GoldIcon", 10000, 44, 9999999 },
-    { "Silver", "Interface\\MoneyFrame\\UI-SilverIcon", 100, 24, 99 },
-    { "Copper", "Interface\\MoneyFrame\\UI-CopperIcon", 1, 24, 99 } }
+local COINS = { { "Gold", "Interface\\MoneyFrame\\UI-GoldIcon", 10000, 52, 9999999 },
+    { "Silver", "Interface\\MoneyFrame\\UI-SilverIcon", 100, 30, 99 },
+    { "Copper", "Interface\\MoneyFrame\\UI-CopperIcon", 1, 30, 99 } }
+-- InputBoxTemplate draws its left edge 5 px outside the frame: the text area
+-- is inset on the right by the same amount, so centered digits sit in the
+-- middle of what you see; boxes and coins spaced so the edges don't touch
+local BOX_ART, COIN_GAP, BOX_GAP = 5, 4, 14
 
 local function MoneyBox(parent, name, get, set, tip)
     local m = CreateFrame("Frame", name, parent)
@@ -2800,16 +2804,17 @@ local function MoneyBox(parent, name, get, set, tip)
     local prev, width = nil, 0
     for i, c in ipairs(COINS) do
         local b = CreateFrame("EditBox", name .. c[1], m, "InputBoxTemplate")
-        b:SetSize(c[4], 18)
+        b:SetSize(c[4], 20)
         b:SetAutoFocus(false)
         if b.SetNumeric then b:SetNumeric(true) end
         b:SetMaxLetters(i == 1 and 7 or 2)
-        b:SetJustifyH("RIGHT")
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 8, 0) else b:SetPoint("LEFT", m, "LEFT", 6, 0) end
+        b:SetJustifyH("CENTER")
+        if b.SetTextInsets then b:SetTextInsets(0, BOX_ART, 0, 0) end
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", BOX_GAP, 0) else b:SetPoint("LEFT", m, "LEFT", BOX_ART, 0) end
         local icon = m:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(13, 13)
+        icon:SetSize(14, 14)
         icon:SetTexture(c[2])
-        icon:SetPoint("LEFT", b, "RIGHT", 2, 0)
+        icon:SetPoint("LEFT", b, "RIGHT", COIN_GAP, 0)
         b.coin = icon
         b:SetScript("OnEnterPressed", function(self) Commit(); self:ClearFocus() end)
         b:SetScript("OnEditFocusLost", function() Commit() end)
@@ -2827,7 +2832,7 @@ local function MoneyBox(parent, name, get, set, tip)
             b:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
         m.boxes[i] = b
-        width = width + (prev and 8 or 6) + c[4] + 15
+        width = width + (prev and BOX_GAP or BOX_ART) + c[4] + COIN_GAP + 14
         prev = icon
     end
     m:SetWidth(width)
@@ -2842,18 +2847,14 @@ local function MoneyBox(parent, name, get, set, tip)
         end
     end
     function m:Value() return Value() end
-    -- missing value: the boxes turn red until filled
+    -- missing value: the boxes' own borders turn red until filled
     function m:Warn(on)
+        self.warned = on and true or false
         for _, b in ipairs(self.boxes) do
-            if b.SetTextColor then b:SetTextColor(1, on and 0.3 or 1, on and 0.3 or 1) end
+            for _, t in ipairs({ rawget(b, "Left"), rawget(b, "Middle"), rawget(b, "Right") }) do
+                if t.SetVertexColor then t:SetVertexColor(1, on and 0.25 or 1, on and 0.25 or 1) end
+            end
         end
-        if not rawget(self, "warnBg") then
-            self.warnBg = self:CreateTexture(nil, "BACKGROUND")
-            self.warnBg:SetPoint("TOPLEFT", -2, 3)
-            self.warnBg:SetPoint("BOTTOMRIGHT", 2, -3)
-            self.warnBg:SetColorTexture(1, 0.1, 0.1, 0.35)
-        end
-        self.warnBg:SetShown(on and true or false)
     end
     return m
 end
