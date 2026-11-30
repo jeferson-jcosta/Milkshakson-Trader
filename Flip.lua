@@ -20,6 +20,8 @@ local ROWS = 8
 local GearButton, QualityColor
 local MARKET_SEARCH = 30   -- top traded items searched by "Search traded"
 local ROW_H = 42
+local HOLD_H = 68           -- rows: name, description, then a line of action buttons
+local BOX_ROOM = 346        -- list box height inside its padding (PH + TOP_Y + 6 - 44 - 8)
 local PW, PH = 480, 548
 local TOP_Y = -156          -- first row
 local QUICK_DROP = 0.2      -- quick scan: candidates listed 20% under their usual price
@@ -558,17 +560,82 @@ function F:Buy(r)
         Say(L.AH_REFRESH:format(ItemName(r.itemID)))
         return
     end
-    quote = { itemID = r.itemID, qty = r.qty, r = r }
-    Call("C_AuctionHouse.StartCommoditiesPurchase", r.itemID, r.qty)
+    -- most units you can pick: the bargain's units (above them the resale price
+    -- is gone), and no more than your gold pays for
+    local max = r.qty
+    local gold = Call("GetMoney")
+    if type(gold) == "number" and ladders[r.itemID] then
+        while max > 1 and F.CostFor(ladders[r.itemID], max) > gold do max = max - 1 end
+    end
+    quote = { itemID = r.itemID, qty = max, want = max, max = max, r = r }
+    Call("C_AuctionHouse.StartCommoditiesPurchase", r.itemID, max)
+end
+
+-- Cost of the n cheapest units of a ladder (cheapest first).
+function F.CostFor(ladder, n)
+    local cost, left = 0, n
+    for _, t in ipairs(ladder or {}) do
+        if left <= 0 then break end
+        local take = math.min(left, t.qty)
+        cost, left = cost + take * t.price, left - take
+    end
+    return cost
 end
 
 local function Signed(c) return (c < 0 and "-" or "") .. Money(c) end
 
+-- What the purchase window shows for the quote's quantity: the game's price,
+-- or (while the game answers for a new quantity) the scanned estimate.
+local function BuySpec(q)
+    local r, n = q.r, q.want
+    local total, est = q.total, false
+    if q.wait or n ~= q.qty then
+        total, est = F.CostFor(ladders[q.itemID], n), true
+    end
+    local unit = (not est and q.unit) or math.ceil(total / math.max(1, n))
+    local profit = ProfitAt(n, r.resale, total, q.itemID)
+    local tl = est and "~" or ""
+    local gold = Call("GetMoney") or 0
+    local note, scanned = nil, F.CostFor(ladders[q.itemID], n)
+    if est then note = L.AH_QUOTING
+    elseif profit <= 0 then note = L.AH_QTY_NOPROFIT
+    elseif scanned > 0 and total > scanned then note = L.AH_PRICE_UP:format(Money(scanned))
+    end
+    return {
+        title = L.AH_BUY_TITLE, itemID = q.itemID, qty = n, okText = L.AH_BUY,
+        head = L.AH_BUY_HEAD:format(n, tl .. Money(total)),
+        rows = {
+            { L.AH_ROW_TOTAL, tl .. L.AH_ROW_EACH:format(Money(total), Money(unit)) },
+            { L.AH_ROW_RESALE, L.AH_ROW_EACH_ONLY:format(Money(r.resale)) },
+            { L.AH_ROW_PROFIT, tl .. Signed(profit), profit > 0 and { 0.25, 1, 0.25 } or { 1, 0.25, 0.25 } },
+            { L.AH_ROW_GOLD_AFTER, tl .. Money(math.max(0, gold - total)) },
+        },
+        note = note, okOff = est or profit <= 0,
+    }
+end
+
+-- Asks the game for the price of the quantity picked (one question at a time).
+local function Requote()
+    local q = quote
+    if not q or q.wait then return end
+    if q.want == q.qty then F:ConfirmUpdate(BuySpec(q)); return end
+    Call("C_AuctionHouse.CancelCommoditiesPurchase")
+    q.qty, q.wait = q.want, true
+    Call("C_AuctionHouse.StartCommoditiesPurchase", q.itemID, q.qty)
+end
+
 -- The game's quote is the real price. The confirmation only appears when the
 -- purchase is still profitable at that price; otherwise it is cancelled.
+-- In it the player picks how many (box, slider or Max); each change asks the
+-- game again, and Buy stays off until its answer arrives.
 local function AskBuy(unit, total)
     local q = quote
     q.unit, q.total = unit, total
+    if q.shown then
+        q.wait = nil
+        if q.want ~= q.qty then Requote() else F:ConfirmUpdate(BuySpec(q)) end
+        return
+    end
     local r = q.r
     local profit = ProfitAt(q.qty, r.resale, total, q.itemID)
     if profit <= 0 or profit < (settings.ahMinProfit or 0) or profit < (settings.ahMinUnit or 0) * q.qty then
@@ -578,16 +645,23 @@ local function AskBuy(unit, total)
         F:Render()
         return
     end
-    local spec = {
-        title = L.AH_BUY_TITLE, itemID = q.itemID, qty = q.qty, okText = L.AH_BUY,
-        rows = {
-            { L.AH_ROW_TOTAL, L.AH_ROW_EACH:format(Money(total), Money(unit)) },
-            { L.AH_ROW_RESALE, L.AH_ROW_EACH_ONLY:format(Money(r.resale)) },
-            { L.AH_ROW_PROFIT, Money(profit), { 0.25, 1, 0.25 } },
-        },
-        note = total > r.cost and L.AH_PRICE_UP:format(Money(r.cost)) or nil,
-    }
+    q.shown = true
+    local spec = BuySpec(q)
+    local tick = 0
+    spec.pick = { max = q.max, value = q.qty, onChange = function(n)
+        q.want = n
+        F:ConfirmUpdate(BuySpec(q))            -- estimate at once
+        tick = tick + 1
+        local mine = tick
+        C_Timer.After(0.4, function() if tick == mine and quote == q then Requote() end end)
+    end }
     F:Confirm(spec, nil, function()
+        if q.wait or q.want ~= q.qty then
+            Call("C_AuctionHouse.CancelCommoditiesPurchase")
+            quote = nil
+            Say(L.AH_QUOTING)
+            return
+        end
         Call("C_AuctionHouse.ConfirmCommoditiesPurchase", q.itemID, q.qty)
     end, function()
         Call("C_AuctionHouse.CancelCommoditiesPurchase")
@@ -897,6 +971,74 @@ function F:Confirm(what, price, onOK, onCancel)
         confirm.text:SetJustifyH("LEFT")
         confirm.note = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         confirm.note:SetJustifyH("LEFT")
+        -- purchase summary in big letters + quantity picker (box, slider, Max)
+        confirm.head = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        confirm.head:SetJustifyH("CENTER")
+        confirm.pickLabel = confirm:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        confirm.pickLabel:SetText(L.AH_QTY_LABEL)
+        confirm.pickBox = CreateFrame("EditBox", "MilkshaksonTraderConfirmQty", confirm, "InputBoxTemplate")
+        confirm.pickBox:SetSize(60, 20)
+        confirm.pickBox:SetAutoFocus(false)
+        if confirm.pickBox.SetNumeric then confirm.pickBox:SetNumeric(true) end
+        confirm.pickBox:SetPoint("LEFT", confirm.pickLabel, "RIGHT", 10, 0)
+        confirm.pickOf = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        confirm.pickOf:SetPoint("LEFT", confirm.pickBox, "RIGHT", 8, 0)
+        confirm.pickMax = CreateFrame("Button", "MilkshaksonTraderConfirmMax", confirm, "UIPanelButtonTemplate")
+        confirm.pickMax:SetSize(60, 20)
+        confirm.pickMax:SetText(L.AH_QTY_MAX)
+        local slider = CreateFrame("Slider", "MilkshaksonTraderConfirmSlider", confirm)
+        slider:SetOrientation("HORIZONTAL")
+        slider:SetHeight(14)
+        slider:SetValueStep(1)
+        if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+        slider:EnableMouse(true)
+        slider:EnableMouseWheel(true)
+        local track = slider:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("LEFT"); track:SetPoint("RIGHT")
+        track:SetHeight(4)
+        track:SetColorTexture(1, 1, 1, 0.15)
+        local thumb = slider:CreateTexture(nil, "OVERLAY")
+        thumb:SetSize(10, 16)
+        thumb:SetColorTexture(1, 0.82, 0, 0.9)
+        slider:SetThumbTexture(thumb)
+        confirm.slider = slider
+        confirm.sliderLow = confirm:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        confirm.sliderLow:SetPoint("TOPLEFT", slider, "BOTTOMLEFT", 0, -2)
+        confirm.sliderHigh = confirm:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        confirm.sliderHigh:SetPoint("TOPRIGHT", slider, "BOTTOMRIGHT", 0, -2)
+        -- one place sets the quantity: box, slider and Max all go through it
+        function confirm:SetPick(n, from)
+            local p = self.pick
+            if not p then return end
+            n = math.max(1, math.min(p.max, math.floor(tonumber(n) or p.value)))
+            local changed = n ~= p.value
+            p.value = n
+            self.sync = true
+            if from ~= "box" then self.pickBox:SetText(tostring(n)) end
+            if from ~= "slider" then self.slider:SetValue(n) end
+            self.sync = false
+            if changed and p.onChange then p.onChange(n) end
+        end
+        slider:SetScript("OnValueChanged", function(_, v)
+            if confirm.sync then return end
+            confirm:SetPick(math.floor((v or 1) + 0.5), "slider")
+        end)
+        slider:SetScript("OnMouseWheel", function(_, d)
+            if confirm.pick then confirm:SetPick(confirm.pick.value + d) end
+        end)
+        confirm.pickBox:SetScript("OnTextChanged", function(self, user)
+            if user and not confirm.sync and tonumber(self:GetText()) then confirm:SetPick(self:GetText(), "box") end
+        end)
+        confirm.pickBox:SetScript("OnEnterPressed", function(self)
+            confirm:SetPick(self:GetText())
+            self:ClearFocus()
+        end)
+        confirm.pickBox:SetScript("OnEditFocusLost", function(self)
+            if confirm.pick then self:SetText(tostring(confirm.pick.value)) end
+        end)
+        confirm.pickMax:SetScript("OnClick", function()
+            if confirm.pick then confirm:SetPick(confirm.pick.max) end
+        end)
         confirm.price = CreateFrame("EditBox", "MilkshaksonTraderConfirmPrice", confirm, "InputBoxTemplate")
         confirm.price:SetSize(110, 20)
         confirm.price:SetAutoFocus(false)
@@ -951,29 +1093,57 @@ function F:Confirm(what, price, onOK, onCancel)
             confirm.qty:SetText(spec.qty and ("x " .. spec.qty) or "")
             y = -98
         end
-        for i, row in ipairs(spec.rows or {}) do
-            local r = confirm.rows[i]
-            if r then
-                r.l:ClearAllPoints(); r.v:ClearAllPoints()
-                r.l:SetPoint("TOPLEFT", 18, y)
-                r.v:SetPoint("TOPRIGHT", -18, y)
-                r.l:SetText(row[1])
-                r.v:SetText(row[2])
-                local c = row[3] or { 1, 1, 1 }
-                r.v:SetTextColor(c[1], c[2], c[3])
-                r.l:Show(); r.v:Show()
-                y = y - 20
-            end
-        end
     else
         confirm.text:SetText(what)
         y = y - math.max(20, math.floor((confirm.text:GetStringHeight() or 20) + 0.5)) - 4
     end
+    -- big summary + quantity picker (purchases)
+    local pick = spec and spec.pick
+    confirm.pick = pick
+    for _, f in ipairs({ confirm.head, confirm.pickLabel, confirm.pickBox, confirm.pickOf, confirm.pickMax,
+        confirm.slider, confirm.sliderLow, confirm.sliderHigh }) do f:SetShown(pick and true or false) end
+    if pick then
+        confirm.head:ClearAllPoints()
+        confirm.head:SetPoint("TOPLEFT", 16, y)
+        confirm.head:SetPoint("TOPRIGHT", -16, y)
+        y = y - 30
+        confirm.pickLabel:ClearAllPoints()
+        confirm.pickLabel:SetPoint("TOPLEFT", 18, y - 3)
+        confirm.pickOf:SetText(L.AH_QTY_OF:format(pick.max))
+        confirm.pickMax:ClearAllPoints()
+        confirm.pickMax:SetPoint("TOPRIGHT", -18, y)
+        y = y - 28
+        confirm.slider:ClearAllPoints()
+        confirm.slider:SetPoint("TOPLEFT", 22, y)
+        confirm.slider:SetPoint("TOPRIGHT", -22, y)
+        confirm.sync = true
+        confirm.slider:SetMinMaxValues(1, math.max(1, pick.max))
+        confirm.slider:SetValue(pick.value)
+        confirm.pickBox:SetText(tostring(pick.value))
+        confirm.sync = false
+        confirm.slider:SetShown(pick.max > 1)
+        confirm.sliderLow:SetShown(pick.max > 1)
+        confirm.sliderHigh:SetShown(pick.max > 1)
+        confirm.sliderLow:SetText("1")
+        confirm.sliderHigh:SetText(tostring(pick.max))
+        y = y - (pick.max > 1 and 34 or 4)
+    end
+    if spec then
+        for i, r in ipairs(confirm.rows) do
+            if spec.rows and spec.rows[i] then
+                r.l:ClearAllPoints(); r.v:ClearAllPoints()
+                r.l:SetPoint("TOPLEFT", 18, y)
+                r.v:SetPoint("TOPRIGHT", -18, y)
+                r.l:Show(); r.v:Show()
+                y = y - 20
+            end
+        end
+    end
     confirm.note:ClearAllPoints()
     confirm.note:SetPoint("TOPLEFT", 18, y - 4)
     confirm.note:SetPoint("RIGHT", -18, 0)
-    confirm.note:SetText(spec and spec.note or "")
-    if spec and spec.note then y = y - 22 end
+    if spec and (spec.note or pick) then y = y - 22 end
+    F:ConfirmUpdate(spec)
     confirm.withPrice = price ~= nil
     confirm.price:SetShown(price ~= nil)
     confirm.priceLabel:SetShown(price ~= nil)
@@ -981,6 +1151,24 @@ function F:Confirm(what, price, onOK, onCancel)
     confirm:SetHeight(-y + 58)
     confirm.onOK, confirm.onCancel = onOK, onCancel
     confirm:Show()
+end
+
+-- New texts for the open confirmation (same rows): summary, rows, note, OK on/off.
+function F:ConfirmUpdate(spec)
+    if not confirm then return end
+    for i, r in ipairs(confirm.rows) do
+        local row = spec and spec.rows and spec.rows[i]
+        if row then
+            r.l:SetText(row[1])
+            r.v:SetText(row[2])
+            local c = row[3] or { 1, 1, 1 }
+            r.v:SetTextColor(c[1], c[2], c[3])
+        end
+    end
+    confirm.head:SetText(spec and spec.head or "")
+    if spec and spec.qty and spec.itemID then confirm.qty:SetText("x " .. spec.qty) end
+    confirm.note:SetText(spec and spec.note or "")
+    if confirm.ok.SetEnabled then confirm.ok:SetEnabled(not (spec and spec.okOff)) end
 end
 
 ---------------------------------------------------------------------------
@@ -1648,12 +1836,13 @@ end
 -- texts end before the leftmost one, so nothing is drawn over them.
 LayoutRow = function(row)
     local x = -6
+    local tall = row.acts and row.acts:IsShown()   -- (tall row: the right column sits on the name's line)
     local function Place(f, w)
         f:ClearAllPoints()
-        f:SetPoint("RIGHT", row, "RIGHT", x, 0)
+        if tall then f:SetPoint("TOPRIGHT", row, "TOPRIGHT", x, -6) else f:SetPoint("RIGHT", row, "RIGHT", x, 0) end
         x = x - w - 4
     end
-    if row.btn:IsShown() then Place(row.btn, 70) end
+    if row.btn:IsShown() and not tall then Place(row.btn, 70) end   -- (tall: it's on the action line)
     if row.add:IsShown() or row.inList:IsShown() then Place(row.add, 56) end
     if row.ign:IsShown() then Place(row.ign, 20) end
     row.name:SetPoint("RIGHT", row, "RIGHT", x, 0)
@@ -1662,25 +1851,90 @@ end
 
 function F:XClick(owner, e)
     local a = e and XAction(e)
-    if a == "ignore" then
-        F:Ignore(e.itemID)
-    elseif a == "vhold" then
-        ns.Vendor:HoldRemove(e.itemID)
-    elseif a == "unwatch" then
-        F:WatchRemove(e.itemID)
-        F:Render()
+    if a == "ignore" or a == "vhold" or a == "unwatch" then
+        F:Ask(a, e.itemID)
     elseif a == "hold" then
         if MenuUtil and MenuUtil.CreateContextMenu then
             MenuUtil.CreateContextMenu(owner, function(_, root)
                 root:CreateTitle(ItemName(e.itemID))
-                root:CreateButton(L.AH_HOLD_DROP, function() F:HoldRemove(e.itemID) end)
-                root:CreateButton(L.AH_IGNORE_ITEM, function() F:HoldRemove(e.itemID, true); F:Ignore(e.itemID) end)
+                root:CreateButton(L.AH_HOLD_DROP, function() F:Ask("hold", e.itemID) end)
+                root:CreateButton(L.AH_IGNORE_ITEM, function() F:Ask("holdIgnore", e.itemID) end)
             end)
         else
-            F:HoldRemove(e.itemID)
+            F:Ask("hold", e.itemID)
         end
     end
 end
+
+-- Adding to / removing from a list always asks first (the item, what happens, OK / Cancel).
+local ASK = {
+    add        = { "AH_ASK_ADD_TITLE", "AH_ACT_ADD", "AH_ASK_ADD_NOTE", function(id) F:WatchAdd(id) end },
+    unwatch    = { "AH_ASK_UNWATCH_TITLE", "AH_ACT_UNWATCH", "AH_ASK_UNWATCH_NOTE", function(id) F:WatchRemove(id) end },
+    ignore     = { "AH_ASK_IGNORE_TITLE", "AH_ACT_IGNORE", "AH_ASK_IGNORE_NOTE", function(id) F:Ignore(id) end },
+    unignore   = { "AH_ASK_UNIGNORE_TITLE", "AH_UNIGNORE", "AH_ASK_UNIGNORE_NOTE", function(id) F:Unignore(id) end },
+    hold       = { "AH_ASK_HOLD_TITLE", "AH_HOLD_DROP", "AH_ASK_HOLD_NOTE", function(id) F:HoldRemove(id) end },
+    holdIgnore = { "AH_ASK_IGNORE_TITLE", "AH_ACT_IGNORE", "AH_ASK_IGNORE_NOTE",
+        function(id) F:HoldRemove(id, true); F:Ignore(id) end },
+    vhold      = { "AH_ASK_HOLD_TITLE", "AH_ACT_REMOVE", "VD_HOLD_TIP", function(id) ns.Vendor:HoldRemove(id) end },
+}
+function F:Ask(key, id)
+    local d = ASK[key]
+    if not (d and id) then return end
+    F:Confirm({ title = L[d[1]], itemID = id, okText = L[d[2]], note = L[d[3]] }, nil, function()
+        d[4](id)
+        F:Render()
+    end)
+end
+
+-- "Search AH" on a bought item: fresh prices for that item alone (its Sell
+-- price follows them), and the game's own Auction House search opened on it.
+function F:SearchAH(itemID)
+    F:Search(itemID)
+    Say(L.AH_SEARCH_ONE:format(ItemName(itemID)), true)
+    F:Render()
+    -- gear (not a commodity) gets no commodity answer: free the Search buttons again
+    C_Timer.After(4, function()
+        if searching == itemID then searching = nil; F:Render() end
+    end)
+    -- the game's search a moment later (not on top of ours: the AH throttles queries)
+    C_Timer.After(1, function() F:OpenAHSearch(itemID) end)
+end
+
+-- The game's Buy tab with the item's name in its search box, searched.
+-- What worked is kept in settings.ahLastOpen (diagnostics).
+function F:OpenAHSearch(itemID)
+    local ahf = AuctionHouseFrame
+    local d = { t = time(), itemID = itemID, steps = {} }
+    settings.ahLastOpen = d
+    if not (ahf and ahf:IsShown()) then d.steps[1] = "no AH"; Say(L.AH_PREP_NOAH); return false end
+    local name = ItemName(itemID)
+    if name:find("^item:") then d.steps[1] = "no name"; return false end
+    if ahf.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+        d.steps[#d.steps + 1] = "buy tab " .. tostring(pcall(ahf.SetDisplayMode, ahf, AuctionHouseFrameDisplayMode.Buy))
+    end
+    local bar = ahf.SearchBar
+    local box = bar and bar.SearchBox
+    if not (box and box.SetText) then d.steps[#d.steps + 1] = "no search box"; return false end
+    box:SetText(name)
+    if bar.StartSearch then
+        d.steps[#d.steps + 1] = "search " .. tostring(pcall(bar.StartSearch, bar))
+    end
+    return true
+end
+
+-- Done with a bought item: sold it (by hand, to a player, a sale mail not
+-- matched) or keeping it. Either way it leaves the list, after your OK.
+local function AskDone(id, title, okText, note, done)
+    local h = settings.ahHold[id]
+    if not h then return end
+    local left = math.max(0, h.qty - (h.sold or 0))
+    F:Confirm({ title = title, itemID = id, qty = left, okText = okText, note = note,
+        rows = { { L.AH_ROW_PAID, Money(h.qty > 0 and math.floor(h.cost / h.qty) or 0) } } }, nil, function()
+        if F:HoldRemove(id, true) then Say(done:format(ItemName(id)), true) end
+    end)
+end
+function F:MarkSold(id) AskDone(id, L.AH_SOLD_TITLE, L.AH_ACT_SOLD, L.AH_SOLD_NOTE, L.AH_SOLD_DONE) end
+function F:WontSell(id) AskDone(id, L.AH_KEEP_TITLE, L.AH_ACT_KEEP, L.AH_KEEP_NOTE, L.AH_KEEP_DONE) end
 
 -- Stop following something you bought (it leaves the panel; sale mails for it
 -- are no longer matched).
@@ -1691,6 +1945,116 @@ function F:HoldRemove(id, quiet)
     UpdateItem(id)
     F:Render()
     return true
+end
+
+-- The action buttons under a row's texts (built once per row): small, each
+-- with the game's icon for what it does. Which ones show depends on the row
+-- (RowActs); "main" is the row's own button (Buy / Check / Restore).
+local ACTS = {
+    { key = "sell", icon = "Interface\\MoneyFrame\\UI-GoldIcon", text = "AH_ACT_SELL", tip = "AH_ACT_SELL_TIP",
+        click = function(id) F:Post(id) end },
+    { key = "search", icon = "Interface\\Common\\UI-Searchbox-Icon", text = "AH_ACT_SEARCH", tip = "AH_ACT_SEARCH_TIP",
+        click = function(id) F:SearchAH(id) end },
+    { key = "sold", icon = "Interface\\RaidFrame\\ReadyCheck-Ready", text = "AH_ACT_SOLD", tip = "AH_ACT_SOLD_TIP",
+        click = function(id) F:MarkSold(id) end },
+    { key = "keep", icon = "Interface\\RaidFrame\\ReadyCheck-NotReady", text = "AH_ACT_KEEP", tip = "AH_ACT_KEEP_TIP",
+        click = function(id) F:WontSell(id) end },
+    { key = "add", icon = "Interface\\Buttons\\UI-PlusButton-Up", text = "AH_ADD_LIST", tip = "AH_ACT_ADD_TIP",
+        click = function(id) F:Ask("add", id) end },
+    { key = "unwatch", icon = "Interface\\Buttons\\UI-MinusButton-Up", text = "AH_ACT_UNWATCH", tip = "AH_UNWATCH_TIP",
+        click = function(id) F:Ask("unwatch", id) end },
+    { key = "ignore", icon = "Interface\\Buttons\\UI-StopButton", text = "AH_ACT_IGNORE", tip = "AH_IGNORE_TIP",
+        click = function(id) F:Ask("ignore", id) end },
+    { key = "vremove", icon = "Interface\\Buttons\\UI-StopButton", text = "AH_ACT_REMOVE", tip = "VD_HOLD_TIP",
+        click = function(id) F:Ask("vhold", id) end },
+}
+F.ACTS = ACTS
+
+-- Left to right, by kind of row (every tab has Search AH).
+local function RowActs(e)
+    local k = e.kind
+    if k == "hold" then return { "sell", "search", "sold", "keep" } end
+    if k == "vhold" then return { "search", "vremove" } end
+    if k == "ignored" then return { "main", "search" } end
+    local t = { "main", "search" }
+    if k ~= "vendor" then t[#t + 1] = F:IsWatched(e.itemID) and "unwatch" or "add" end
+    t[#t + 1] = "ignore"
+    return t
+end
+F.RowActs = RowActs
+
+function F:ActionLine(row, i)
+    local a = CreateFrame("Frame", nil, row)
+    a:SetHeight(20)
+    a:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 44, 6)
+    a:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+    for _, d in ipairs(ACTS) do
+        local b = CreateFrame("Button", nil, a, "UIPanelButtonTemplate")
+        b:SetHeight(20)
+        if b.SetNormalFontObject then b:SetNormalFontObject(GameFontHighlightSmall) end
+        if b.SetDisabledFontObject then b:SetDisabledFontObject(GameFontDisableSmall) end
+        b:SetText("|T" .. d.icon .. ":12:12:0:0|t " .. L[d.text])
+        local fs = b.GetFontString and b:GetFontString()
+        local w = fs and tonumber(fs:GetStringWidth()) or 0
+        b:SetWidth(math.max(70, math.floor(w + 22)))
+        b:SetScript("OnClick", function()
+            local e = rowEntry[i]
+            if e then GameTooltip:Hide(); d.click(e.itemID) end
+        end)
+        b:SetScript("OnEnter", function(self)
+            local e = rowEntry[i]
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L[d.text], 1, 1, 1)
+            local tip = (d.key == "search" and e and e.kind ~= "hold") and L.AH_ACT_SEARCH_ANY_TIP or L[d.tip]
+            GameTooltip:AddLine(tip, nil, nil, nil, true)
+            if d.key == "search" and a.under then GameTooltip:AddLine(L.AH_ACT_SEARCH_UNDER, 1, 0.82, 0, true) end
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        a[d.key] = b
+    end
+    a:Hide()
+    return a
+end
+
+-- Action line of a bought item: Sell tab (only with it in the bags), Search AH
+-- (gold when the market is under your cost: look again), Sold, Won't sell.
+function F:HoldActions(row, e, bag, under)
+    local a = row.acts
+    a.sell:SetEnabled(bag > 0)
+    a.under = under
+end
+
+-- Shows the row's buttons (RowActs) side by side on its action line; the row's
+-- own button (when its kind uses one) goes first.
+function F:RowActions(row, e)
+    local a = row.acts
+    local on, prev = {}, nil
+    local function Put(b)
+        b:ClearAllPoints()
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 5, 0) else b:SetPoint("LEFT", a, "LEFT", 0, 0) end
+        prev = b
+    end
+    for _, k in ipairs(RowActs(e)) do
+        if k == "main" then
+            if row.btn:IsShown() then
+                local fs = row.btn.GetFontString and row.btn:GetFontString()
+                local w = fs and tonumber(fs:GetStringWidth()) or 0
+                row.btn:SetSize(math.max(70, math.floor(w + 22)), 20)
+                Put(row.btn)
+            end
+        else
+            on[k] = true
+            Put(a[k])
+        end
+    end
+    for _, d in ipairs(ACTS) do a[d.key]:SetShown(on[d.key] or false) end
+    if e.kind ~= "hold" then a.under = nil end
+    a.search:SetEnabled(not searching)
+    local fs = a.search:GetFontString()
+    if fs then
+        if a.under then fs:SetTextColor(1, 0.82, 0) else fs:SetTextColor(1, 1, 1) end
+    end
 end
 
 function F:Render()
@@ -1780,6 +2144,25 @@ function F:Render()
         panel.empty:SetText(L.AH_BUSY_NONE)
         panel.empty:SetShown(#list == 0)
     end
+    -- every row is tall (its buttons on a line of their own): as
+    -- many rows as fit in the box, scrolling stops when the last one is in view
+    if not busy then
+        local room = BOX_ROOM
+        local tail, used = 0, 0
+        for k = #list, 1, -1 do
+            used = used + HOLD_H
+            if used > room then break end
+            tail = tail + 1
+        end
+        offset = math.max(0, math.min(offset, #list - tail))
+        shown, used = 0, 0
+        for k = offset + 1, #list do
+            used = used + HOLD_H
+            if used > room or shown >= ROWS then break end
+            shown = shown + 1
+        end
+    end
+    local y = 0
     for i = 1, ROWS do
         local row, e = rows[i], (i <= shown) and list[i + offset] or nil
         rowEntry[i] = e
@@ -1787,19 +2170,27 @@ function F:Render()
             row:Hide()
         else
             row:Show()
+            local tall = not busy   -- (busy: compact rows above the goblin)
+            row:SetHeight(tall and HOLD_H or ROW_H)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", panel.box, "TOPLEFT", 4, -4 - y)
+            y = y + (tall and HOLD_H or ROW_H)
+            row.iconBorder:ClearAllPoints()
+            if tall then row.iconBorder:SetPoint("TOPLEFT", 5, -6) else row.iconBorder:SetPoint("LEFT", 5, 0) end
+            row.acts:SetShown(tall)
             row.icon:SetTexture(Call("C_Item.GetItemIconByID", e.itemID) or 134400)
             local qc = QualityColor(e.itemID)
             row.iconBorder:SetColorTexture(qc[1], qc[2], qc[3], 0.9)
             row.name:SetTextColor(qc[1], qc[2], qc[3])
             row.btn:Show()
-            local showAdd = panelTab == "scan" or panelTab == "market"   -- every row of the AH lists, however it was found
+            -- compact rows (busy): "+ List" and "x" on the right; tall rows: the action line
+            local showAdd = not tall and (panelTab == "scan" or panelTab == "market")
             local watched = showAdd and F:IsWatched(e.itemID)
             row.add:SetShown(showAdd and not watched)
             row.inList:SetShown(showAdd and watched)
-            -- "x" on every row but the ignored ones: ignore (suggestion), remove /
-            -- ignore menu (bought), take out of the search list (My list tab)
+            -- "x": what it does (XAction); on tall rows only bought items keep it (remove / ignore menu)
             row.xAction = XAction(e)
-            row.ign:SetShown(row.xAction ~= nil)
+            row.ign:SetShown(row.xAction ~= nil and (not tall or row.xAction == "hold"))
             if e.kind == "vendor" or e.kind == "vhold" then
                 ns.Vendor:Row(row, e)
             elseif e.kind == "market" then
@@ -1846,15 +2237,15 @@ function F:Render()
                 if bag > 0 then
                     row.line:SetText(L.AH_HOLD_LINE:format(h.qty, Money(per), bag, Money(price))
                         .. (under and (" " .. L.AH_UNDER) or ""))
-                    row.btn:SetText(L.AH_POST)
-                    row.btn:SetEnabled(true)
                 else
                     -- nothing to post: either on sale already or still in the mailbox
                     row.line:SetText(((h.posted or 0) > 0 and left <= 0)
                         and L.AH_HOLD_POSTED:format(h.posted, h.qty, h.sold or 0)
                         or L.AH_HOLD_MAIL:format(h.qty, Money(per)))
-                    row.btn:Hide()
                 end
+                -- the buttons go on their own line under the texts
+                row.btn:Hide()
+                F:HoldActions(row, e, bag, under)
             else
                 local r = e.r
                 row.name:SetText(ItemName(e.itemID))
@@ -1863,6 +2254,7 @@ function F:Render()
                 row.btn:SetText(L.AH_BUY)
                 row.btn:SetEnabled(not quote)
             end
+            if tall then F:RowActions(row, e) else row.btn:SetSize(70, 22) end
             LayoutRow(row)
         end
     end
@@ -2163,7 +2555,7 @@ local function BuildPanel()
             local e = rowEntry[i]
             if not e then return end
             if e.kind == "hold" then F:Post(e.itemID)
-            elseif e.kind == "ignored" then F:Unignore(e.itemID)
+            elseif e.kind == "ignored" then F:Ask("unignore", e.itemID)
             elseif e.kind == "market" and not e.r then F:Search(e.itemID); F:Render()
             elseif e.kind == "vendor" then ns.Vendor:Buy(e)
             else F:Buy(e.r) end
@@ -2175,7 +2567,7 @@ local function BuildPanel()
         row.add:SetText(L.AH_ADD_LIST)
         row.add:SetScript("OnClick", function()
             local e = rowEntry[i]
-            if e then F:WatchAdd(e.itemID); F:Render() end
+            if e then F:Ask("add", e.itemID) end
         end)
         -- "x": small red cross (ignore / remove, see XAction)
         row.ign = CreateFrame("Button", nil, row)
@@ -2199,6 +2591,8 @@ local function BuildPanel()
         row.inList = row:CreateFontString(nil, "OVERLAY", "GameFontGreenSmall")
         row.inList:SetPoint("CENTER", row.add, "CENTER", 0, 0)
         row.inList:SetText(L.AH_IN_LIST)
+        -- bought items: a line of buttons under the name and description
+        row.acts = F:ActionLine(row, i)
         rows[i] = row
     end
     if ns.Theme then ns.Theme:Skin(panel, "tree") end
@@ -2269,6 +2663,7 @@ function F:OnEvent(event, ...)
     elseif event == "COMMODITY_PRICE_UNAVAILABLE" then
         if quote then Say(L.AH_UNAVAILABLE) end
         quote = nil
+        if confirm and confirm:IsShown() and confirm.pick then confirm:Hide() end
         F:Render()
     elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
         Bought()

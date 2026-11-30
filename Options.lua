@@ -8,11 +8,17 @@ function ns:BuildOptions(db)
     local R = function() if ns.Refresh then ns.Refresh() end end
 
     local p = UI:NewPanel("Trader", L.CFG_DESC)
+    if UI.FairPlay then UI:FairPlay(p, ns.localeCode) end -- fair play notice (all Milkshakson addons)
 
     UI:Section(p, L.CFG_LOOK)
     UI:Note(p, L.CFG_THEME)
     UI:Radio(p, { { "auto", L.CFG_THEME_AUTO }, { "alliance", L.CFG_THEME_ALLIANCE }, { "horde", L.CFG_THEME_HORDE } },
         function() return db.theme or "auto" end, function(v) db.theme = v; ns.Theme:Apply() end)
+
+    UI:Section(p, L.CFG_PROFILE)
+    UI:Note(p, L.CFG_PROFILE_NOTE)
+    UI:Radio(p, { { "account", L.CFG_PROFILE_ACCOUNT }, { "char", L.CFG_PROFILE_CHAR } },
+        function() return db.profile or "account" end, function(v) ns:SetProfile(v) end)
 
     UI:Section(p, L.CFG_HISTORY)
     UI:Check(p, L.CFG_CHAT, nil, function() return db.chat end, function(v) db.chat = v end)

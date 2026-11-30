@@ -178,7 +178,7 @@ function ns:ShowExport()
         ns.Theme:Skin(f, "tree")
     end
     exportFrame.title:SetText(L.EXPORT_TITLE)
-    local text = Store:ExportCSV(Store:List(search and search:GetText() or ""))
+    local text = Store:ExportCSV(Store:List(search and search:GetText() or "", not settings.historyAll))
     exportFrame.edit:SetText(text)
     exportFrame:Show()
     exportFrame.edit:SetFocus()
@@ -253,12 +253,24 @@ end
 local function Refresh()
     if not (frame and frame:IsShown()) then return end
     local filter = search:GetText() or ""
-    list = Store:List(filter)
+    local all = settings.historyAll and true or false
+    if frame.allChars then frame.allChars:SetChecked(all) end
+    list = Store:List(filter, not all)
     for i, r in ipairs(list) do
         local row = GetRow(i)
         row.rec = r
         row.when:SetText(date("%d/%m %H:%M", r.created or 0))
-        row.who:SetText(r.with or L.UNKNOWN)
+        -- every character: whose trade it was, in grey, before the partner
+        if all and r.char then
+            row.who:SetText("|cff999999" .. r.char .. ":|r " .. (r.with or L.UNKNOWN))
+        else
+            row.who:SetText(r.with or L.UNKNOWN)
+        end
+        local ww = all and 150 or 90 -- wider while it carries the character too
+        if row.who:GetWidth() ~= ww then
+            row.who:SetWidth(ww)
+            row.text:SetPoint("LEFT", 80 + ww, 0)
+        end
         local items = {}
         local gave, got = Side(r.gave, 0), Side(r.got, 0)
         if gave ~= L.NOTHING then items[#items + 1] = "|cffff8080>|r " .. gave end
@@ -339,8 +351,30 @@ local function Build()
     ns.Theme:Skin(frame, "tree")
 
     search = CreateFrame("EditBox", "MilkshaksonTraderSearch", frame, "SearchBoxTemplate")
-    search:SetSize(W - 28, 20)
+    search:SetSize(W - 28 - 150, 20)
     search:SetPoint("TOPLEFT", 14, -32)
+
+    -- this character's trades (default) or every character's
+    local all = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    all:SetSize(22, 22)
+    all:SetPoint("LEFT", search, "RIGHT", 8, 0)
+    local allText = all:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    allText:SetPoint("LEFT", all, "RIGHT", 2, 0)
+    allText:SetText(L.ALL_CHARS)
+    all.label = allText
+    all:SetScript("OnClick", function(self)
+        settings.historyAll = self:GetChecked() and true or false
+        Refresh()
+    end)
+    all:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(L.ALL_CHARS)
+        GameTooltip:AddLine(L.ALL_CHARS_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    all:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    frame.allChars = all
     search:SetAutoFocus(false)
     if type(search.Instructions) == "table" then search.Instructions:SetText(L.SEARCH) end
     search:HookScript("OnTextChanged", function() Refresh() end)
@@ -449,6 +483,16 @@ end)
 ---------------------------------------------------------------------------
 -- Actions shared by slash commands and buttons
 ---------------------------------------------------------------------------
+-- Lists per account or per character (Store:InitProfiles): switch, fill the new
+-- profile's missing lists, redraw everything.
+function ns:SetProfile(mode)
+    Store:SetProfile(mode)
+    ns.Flip:Init(settings)
+    ns.Flip:Reevaluate()
+    ns.Flip:RenderWatch()
+    Say(mode == "char" and L.PROFILE_CHAR_ON:format(Store:CharKey()) or L.PROFILE_ACCOUNT_ON)
+end
+
 function ns:ResetPosition()
     settings.point = nil
     Place()

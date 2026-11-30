@@ -6,7 +6,7 @@ Keeps a history of your **trades with other players**: what you gave, what you r
 
 Trade normally. When the game says **Trade complete**, the trade is saved (cancelled trades are not). A summary is printed in the chat.
 
-- `/tr` opens the history: newest first, search by player, item, zone or note; totals (received, paid, net) for what is listed.
+- `/tr` opens the history of the character you are playing (tick **All characters** for every character of the account): newest first, search by player, item, zone or note; totals (received, paid, net) for what is listed.
 - Hover a trade for every item, the zone, your character and the "will not be traded" slot (enchant services).
 - Right-click a trade: add a note ("sold the 20 linen") or delete it.
 - Item tooltips show how many times you gave / received the item and the last trade.
@@ -17,6 +17,8 @@ Only the game's own trade window is used. No other addon needed.
 ## Auction House
 
 At the Auction House a panel opens beside it: buy & resell suggestions (Whole AH, Popular, My list) and the **Vendor** tab — items listed for less than an NPC vendor pays. Buy them (you confirm every purchase), take them from the mailbox, and at any merchant the button "Sell AH buys" sells only what you bought for this.
+
+**Profile** (Options): the same lists for the whole account, or separate lists per character (My list, Ignored, bought items).
 
 ## Commands
 

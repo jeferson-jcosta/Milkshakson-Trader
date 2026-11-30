@@ -4,7 +4,7 @@
 -- sub-page per addon. Falls back to a standalone window if the Settings
 -- API is unavailable.
 
-local VERSION = 11
+local VERSION = 12
 local lib = _G.MilkshaksonUI
 if lib and (lib.version or 0) >= VERSION then return end
 lib = lib or {}
@@ -36,6 +36,7 @@ function lib:GetParent()
     f.y = -70
     f.refreshers = {}
     function f:Refresh() end
+    self:FairPlay(f)
     self:Support(f)
     local cat = Settings.RegisterCanvasLayoutCategory(f, "Milkshakson")
     Settings.RegisterAddOnCategory(cat)
@@ -419,6 +420,48 @@ function lib:SupportBanner(p)
     end
     p.y = p.y - 60
     p.supportShown = true
+end
+
+---------------------------------------------------------------------------
+-- v12: fair play notice on every Milkshakson options page (user rule: no
+-- addon breaks the game's rules or fair play, and every one tells the player).
+--   UI:FairPlay(panel, ns.localeCode)   -- in the addon's language
+---------------------------------------------------------------------------
+lib.FAIR_PLAY = {
+    en = { "Fair play",
+        "This addon follows the game's rules: it only shows what the game already tells you, and every action needs your own click. No automation, no unfair advantage: play fair and respect the other players." },
+    pt = { "Jogo limpo",
+        "Este addon segue as regras do jogo: só mostra o que o próprio jogo já informa, e toda ação precisa do seu clique. Sem automação, sem vantagem injusta: jogue limpo e respeite os outros jogadores." },
+}
+
+function lib:FairPlay(p, lang)
+    local pt = (lang or (PT and "ptBR" or "enUS")) == "ptBR"
+    local txt = pt and self.FAIR_PLAY.pt or self.FAIR_PLAY.en
+    local box = CreateFrame("Frame", nil, p, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", 16, p.y)
+    box:SetPoint("RIGHT", p, "RIGHT", -16, 0)
+    box:SetHeight(58)
+    if box.SetBackdrop then
+        box:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        box:SetBackdropColor(0.05, 0.15, 0.3, 0.6)
+        box:SetBackdropBorderColor(0.4, 0.7, 1, 0.9)
+    end
+    local icon = box:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(32, 32)
+    icon:SetPoint("LEFT", 9, 0)
+    icon:SetTexture("Interface\\Icons\\INV_Shield_06")
+    local t = box:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    t:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 4)
+    t:SetText(txt[1])
+    local body = box:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    body:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -3)
+    body:SetPoint("RIGHT", box, "RIGHT", -10, 0)
+    body:SetJustifyH("LEFT")
+    body:SetText(txt[2])
+    p.y = p.y - 68
+    return box
 end
 
 function lib:Support(p)

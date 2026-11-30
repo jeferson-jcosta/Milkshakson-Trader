@@ -19,6 +19,7 @@ local defaults = {
     tooltip = true,       -- trade history on item tooltips
     maxRecords = 5000,    -- local history size (oldest go first)
     locale = nil, point = nil, shown = false,
+    historyAll = false,   -- history window: false = this character's trades, true = every character
 }
 
 local db
@@ -46,7 +47,77 @@ function S:Init()
     for k, v in pairs(defaults) do
         if db.settings[k] == nil then db.settings[k] = v end
     end
+    S:InitProfiles()
     return db
+end
+
+---------------------------------------------------------------------------
+-- Profiles: the AH lists (My list, Ignored, bought items, vendor buys, mail
+-- seen) per account or per character (settings.profile = "account" | "char").
+-- They live in db.profiles.account / db.profiles.chars["Name-Realm"]; the
+-- settings table reads and writes those keys through a metatable, so the rest
+-- of the addon keeps using settings.ahWatch etc. (the keys are never stored
+-- raw in settings, so the SavedVariables file has one copy of each list).
+-- The trade history is always kept for the account; the window shows the
+-- character's own trades unless settings.historyAll.
+---------------------------------------------------------------------------
+S.PROFILE_KEYS = { ahWatch = true, ahIgnore = true, ahHold = true, vdHold = true, ahMailSeen = true }
+-- what a new character profile starts with (copied from the account): preferences, not purchases
+local COPY_TO_CHAR = { ahWatch = true, ahIgnore = true }
+
+local function DeepCopy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = DeepCopy(x) end
+    return t
+end
+
+function S:CharKey()
+    local name = UnitName and UnitName("player") or "?"
+    local realm = GetRealmName and GetRealmName() or ""
+    return (name or "?") .. "-" .. (realm or "")
+end
+
+function S:Profile()
+    local p = db.profiles
+    if db.settings.profile == "char" then
+        local key = S:CharKey()
+        local t = p.chars[key]
+        if not t then
+            t = {}
+            for k in pairs(COPY_TO_CHAR) do t[k] = DeepCopy(p.account[k]) end
+            p.chars[key] = t
+        end
+        return t
+    end
+    return p.account
+end
+
+function S:InitProfiles()
+    local st = db.settings
+    db.profiles = db.profiles or {}
+    db.profiles.account = db.profiles.account or {}
+    db.profiles.chars = db.profiles.chars or {}
+    if st.profile ~= "char" then st.profile = "account" end
+    -- lists saved before profiles existed: they become the account profile
+    for k in pairs(S.PROFILE_KEYS) do
+        local v = rawget(st, k)
+        if v ~= nil then
+            if db.profiles.account[k] == nil then db.profiles.account[k] = v end
+            rawset(st, k, nil)
+        end
+    end
+    setmetatable(st, {
+        __index = function(_, k) if S.PROFILE_KEYS[k] then return S:Profile()[k] end end,
+        __newindex = function(t, k, v) if S.PROFILE_KEYS[k] then S:Profile()[k] = v else rawset(t, k, v) end end,
+    })
+end
+
+-- A trade made by the character logged in now.
+function S:IsMine(r)
+    local name = UnitName and UnitName("player")
+    local realm = GetRealmName and GetRealmName()
+    return r.char == name and (r.realm == nil or realm == nil or r.realm == realm)
 end
 
 function S:DB() return db end
@@ -60,6 +131,12 @@ local function Changed(rec)
         local ok, err = pcall(fn, rec)
         if not ok then geterrorhandler()(err) end
     end
+end
+
+-- Profile mode = "account" | "char" (see S:InitProfiles). Listeners refresh the windows.
+function S:SetProfile(mode)
+    db.settings.profile = (mode == "char") and "char" or "account"
+    Changed(nil)
 end
 
 local function Touch(rec)
@@ -145,15 +222,16 @@ local function ItemsText(list)
 end
 
 -- Newest first. filter = free text: every word must appear in the player
--- name, character, zone, note or item names.
-function S:List(filter)
+-- name, character, zone, note or item names. mine = only the trades of the
+-- character logged in now (the history window, unless "All characters").
+function S:List(filter, mine)
     local words = {}
     for w in (filter or ""):lower():gmatch("%S+") do words[#words + 1] = w end
     local out = {}
     for _, r in pairs(db.records) do
         if not r.deleted then
-            local ok = true
-            if #words > 0 then
+            local ok = not mine or S:IsMine(r)
+            if ok and #words > 0 then
                 local hay = table.concat({ r.with or "", r.char or "", r.zone or "", r.note or "",
                     ItemsText(r.gave), ItemsText(r.got) }, " "):lower()
                 for _, w in ipairs(words) do
