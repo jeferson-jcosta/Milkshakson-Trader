@@ -1,6 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
+- **Warning for many cheap units**: the Auction House shows what is listed, never what sells, so a big cheap stack may never sell. When a bargain is 20 units or more at 1 gold each or less, its row gets a warning icon (and a line in its tooltip), and the purchase window adds a **Caution** line (with Auctionator: how many are usually listed) and a note. Buy stays on: you decide. Limits in Options > Auction House (0 units = off).
 - **Sort** every AH panel tab (button under the list): Standard, Name, Profit, Price, Quantity, Most recent. Each tab remembers its own.
 - **Group by type** (button beside it): rows under headers with the game's item type, and for trade goods and recipes the subtype - "Recipe - Tailoring", "Recipe - First Aid", "Trade Goods - Cloth", "Quest"...
 - **New tab "To use"**: items you keep for yourself (recipes, cloth for first aid...). "I'll use it" on a bought item (Post tab, vendor buys) moves it there - out of the Post tab and the vendor sales, never offered for sale; "Sell again" puts it back with what you paid. With the tab open, Shift+click an item in your bags to add it. Per profile.

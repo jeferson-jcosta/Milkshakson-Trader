@@ -43,6 +43,12 @@ function ns:BuildOptions(db)
         function(v) db.ahMinProfit = v * 100; ns.Flip:Reevaluate() end)
     UI:Slider(p, L.CFG_AH_DURATION, 1, 3, 1, "%d", function() return db.ahDuration end,
         function(v) db.ahDuration = v; ns.Flip:Reevaluate() end, L.CFG_AH_DURATION_TIP)
+    -- many cheap units may never sell: warn (the player still decides)
+    UI:Slider(p, L.CFG_AH_BULK_QTY, 0, 200, 5, "%d", function() return db.ahBulkQty or 0 end,
+        function(v) db.ahBulkQty = v; ns.Flip:Reevaluate() end, L.CFG_AH_BULK_TIP)
+    UI:Slider(p, L.CFG_AH_BULK_UNIT, 5, 500, 5, "%d|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t",
+        function() return math.floor((db.ahBulkUnit or 0) / 100) end,
+        function(v) db.ahBulkUnit = v * 100; ns.Flip:Reevaluate() end, L.CFG_AH_BULK_TIP)
     UI:Buttons(p, {
         { L.CFG_AH_OPEN, function() ns.Flip:Toggle(true) end },
         { L.CFG_AH_LIST, function() ns.Flip:ToggleWatchFrame(true) end },

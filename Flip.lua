@@ -37,6 +37,8 @@ F.DEFAULTS = {
     ahMinProfit = 100,    -- copper
     ahMinPct = 10,        -- % of the money spent
     ahMinUnit = 0,        -- copper of profit per item bought (0 = off)
+    ahBulkQty = 20,       -- warn when buying this many units or more (0 = off) ...
+    ahBulkUnit = 10000,   -- ... at this unit price or less (copper): cheap stacks may never sell
     ahOnlyFlips = false,  -- Popular / My list: show only what you can flip now
     ahGroup = "none",     -- list rows grouped: "none" | "type" (the game's item type / subtype)
     ahDuration = 1,       -- 1/2/3 = shortest/middle/longest
@@ -129,6 +131,21 @@ function F:HookLinks()
 end
 
 function F:Cut() return (settings.ahCutLearned or settings.ahCut or 5) / 100 end
+
+-- Many cheap units: the scan only sees what is listed, never what sells, and a
+-- big cheap stack may sit unsold. True when qty and unit price cross the
+-- player's limits (Options); the purchase is still the player's call.
+function F.IsBulk(qty, unit, s)
+    s = s or settings or {}
+    local n, p = s.ahBulkQty or 0, s.ahBulkUnit or 0
+    return n > 0 and (qty or 0) >= n and (unit or 0) <= p
+end
+local function BulkTag(r)
+    if r and F.IsBulk(r.qty, math.floor(r.cost / math.max(1, r.qty))) then
+        return "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:0|t "
+    end
+    return ""
+end
 
 ---------------------------------------------------------------------------
 -- Analysis (pure): ladder = { {price=, qty=}, ... } cheapest first.
@@ -681,22 +698,34 @@ local function BuySpec(q)
     local gold = Call("GetMoney") or 0
     local note, scanned = nil, F.CostFor(ladders[q.itemID], n)
     local safe = F.SafeQty(ladders[q.itemID])
+    local bulk = F.IsBulk(n, unit)
     if n > safe then note = L.AH_MINE_NOTE
     elseif est then note = L.AH_QUOTING
     elseif profit <= 0 then note = L.AH_QTY_NOPROFIT
     elseif scanned > 0 and total > scanned then note = L.AH_PRICE_UP:format(Money(scanned))
+    elseif bulk then note = L.AH_BULK_NOTE
+    end
+    local rows = {
+        { L.AH_ROW_TOTAL, tl .. L.AH_ROW_EACH:format(Money(total), Money(unit)) },
+        { L.AH_ROW_RESALE, L.AH_ROW_EACH_ONLY:format(Money(r.resale)) },
+        { L.AH_ROW_PROFIT, tl .. Signed(profit), profit > 0 and { 0.25, 1, 0.25 } or { 1, 0.25, 0.25 } },
+        { L.AH_ROW_GOLD_AFTER, tl .. Money(math.max(0, gold - total)) },
+        F.SellersRow(F.SellersFor(ladders[q.itemID], n)),
+    }
+    if bulk then
+        -- what the game shows about demand: Auctionator's usual listed quantity, when it is there
+        local mi = ns.Market and ns.Market:Info(q.itemID)
+        local v = mi and L.AH_BULK_ROW_LISTED:format(n, math.floor(mi.qty + 0.5)) or L.AH_BULK_ROW:format(n, Money(unit))
+        rows[#rows + 1] = { L.AH_ROW_BULK, v, { 1, 0.82, 0 } }
+    else
+        -- kept empty: the window is laid out once, and the quantity can cross the limit later
+        rows[#rows + 1] = { "", "" }
     end
     return {
         title = L.AH_BUY_TITLE, itemID = q.itemID, qty = n, okText = L.AH_BUY,
         head = L.AH_BUY_HEAD:format(n, tl .. Money(total)),
         spend = tl .. Money(total), spendLow = gold < total,
-        rows = {
-            { L.AH_ROW_TOTAL, tl .. L.AH_ROW_EACH:format(Money(total), Money(unit)) },
-            { L.AH_ROW_RESALE, L.AH_ROW_EACH_ONLY:format(Money(r.resale)) },
-            { L.AH_ROW_PROFIT, tl .. Signed(profit), profit > 0 and { 0.25, 1, 0.25 } or { 1, 0.25, 0.25 } },
-            { L.AH_ROW_GOLD_AFTER, tl .. Money(math.max(0, gold - total)) },
-            F.SellersRow(F.SellersFor(ladders[q.itemID], n)),
-        },
+        rows = rows, bulk = bulk,
         note = note, okOff = est or profit <= 0 or n > safe,
     }
 end
@@ -2592,7 +2621,7 @@ function F:Render()
                 local m, r = e.m, e.r
                 row.name:SetText(ItemName(e.itemID))
                 if r then
-                    row.line:SetText(L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
+                    row.line:SetText(BulkTag(r) .. L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
                         Money(r.profit), math.floor(r.pct + 0.5)))
                     row.btn:SetText(L.AH_BUY)
                     row.btn:SetEnabled(not quote)
@@ -2657,7 +2686,7 @@ function F:Render()
             else
                 local r = e.r
                 row.name:SetText(ItemName(e.itemID))
-                row.line:SetText(L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
+                row.line:SetText(BulkTag(r) .. L.AH_BUY_LINE:format(r.qty, Money(r.maxPrice), Money(r.resale),
                     Money(r.profit), math.floor(r.pct + 0.5)))
                 row.btn:SetText(L.AH_BUY)
                 row.btn:SetEnabled(not quote)
@@ -2705,6 +2734,7 @@ function F:RowTooltip(owner, e)
         GameTooltip:AddDoubleLine(L.AH_TIP_NET, Money(r.net), 1, 0.82, 0, 1, 1, 1)
         GameTooltip:AddDoubleLine(L.AH_TIP_DEPOSIT, Money(r.deposit), 1, 0.82, 0, 1, 1, 1)
         GameTooltip:AddDoubleLine(L.AH_TIP_PROFIT, Money(r.profit), 1, 0.82, 0, 0.25, 1, 0.25)
+        if BulkTag(r) ~= "" then GameTooltip:AddLine(L.AH_BULK_TIP, 1, 0.82, 0, true) end
     end
     GameTooltip:Show()
 end
