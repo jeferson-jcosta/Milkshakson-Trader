@@ -327,6 +327,9 @@ L.AH_SORT_TITLE  = "Ordenar por"
 L.AH_SORT_BY     = "Ordem: %s"
 L.AH_SORTS       = { default = "Padrão", name = "Nome", profit = "Lucro", price = "Preço", qty = "Quantidade", recent = "Mais recentes" }
 L.AH_GROUP_TITLE = "Agrupar por"
+L.AH_FILTER     = "Buscar nesta aba"
+L.AH_FILTER_TIP = "Mostra só os itens desta aba cujo nome tem este texto (ou este ID de item). Cada aba guarda a sua busca. Esc limpa."
+L.AH_FILTER_NONE= "Nada nesta aba corresponde a \"%s\"."
 L.AH_GROUP_BY    = "Agrupar: %s"
 L.AH_GROUPS      = { none = "Nada", type = "Tipo (profissão, missão...)" }
 L.AH_GROUP_HEAD  = "%s  |cff999999(%d)|r"

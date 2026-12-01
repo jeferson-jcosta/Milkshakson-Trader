@@ -20,7 +20,7 @@ At the Auction House a panel opens beside it: buy & resell suggestions (Whole AH
 
 The AH shows what is listed, not what sells: when a bargain is **many cheap units** (default 20+ at 1 gold or less each, set in Options) it is marked with a warning, and the purchase window says so — buying stays your call.
 
-Every tab can be **sorted** (name, profit, price, quantity, most recent) and **grouped by type** (the game's item type: Recipe - Tailoring, Trade Goods - Cloth, Quest...). The **To use** tab keeps the items you will use yourself (recipes, cloth for first aid...): they are never offered for sale.
+Every tab has its own **search box** (item name or ID), and can be **sorted** (name, profit, price, quantity, most recent) and **grouped by type** (the game's item type: Recipe - Tailoring, Trade Goods - Cloth, Quest...). The **To use** tab keeps the items you will use yourself (recipes, cloth for first aid...): they are never offered for sale.
 
 **Profile** (Options): the same lists for the whole account, or separate lists per character (My list, Ignored, bought items, To use).
 

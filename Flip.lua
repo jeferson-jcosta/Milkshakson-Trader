@@ -2280,6 +2280,37 @@ function F:GroupOf(id)
 end
 
 -- list -> list sorted by the tab's key, with { kind = "group" } headers when grouped
+-- Search inside a tab: the text typed in the box under the list (one per tab,
+-- for this session). Matches part of the item's name (any case) or its ID.
+local tabFilter = {}
+function F:SetFilter(tab, text)
+    text = type(text) == "string" and text:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    tabFilter[tab] = text ~= "" and text or nil
+    offset = 0
+    F:Render()
+end
+function F:Filter(tab) return tabFilter[tab] end
+
+local function EntryName(e)
+    local n = ItemName(e.itemID)
+    if n:find("^item:") then
+        local v = e.v or e.h or (settings.ahHold and settings.ahHold[e.itemID])
+            or (settings.ahKeep and settings.ahKeep[e.itemID]) or (settings.ahIgnore and settings.ahIgnore[e.itemID])
+        if type(v) == "table" and NonEmpty(v.name) then n = v.name end
+    end
+    return n
+end
+
+function F.FilterList(list, text)
+    if not text or text == "" then return list end
+    local q = text:lower()
+    local out = {}
+    for _, e in ipairs(list) do
+        if e.itemID and (EntryName(e):lower():find(q, 1, true) or tostring(e.itemID) == q) then out[#out + 1] = e end
+    end
+    return out
+end
+
 function F:Arrange(list, tab)
     local key = settings.ahSort[tab] or "default"
     if key ~= "default" then
@@ -2546,6 +2577,18 @@ function F:Render()
         list, shown = finds, BUSY_ROWS
         offset = math.max(0, math.min(offset, #list - shown))
         panel.empty:SetText(L.AH_BUSY_NONE)
+        panel.empty:SetShown(#list == 0)
+    end
+    -- search inside the tab (the box beside Sort / Group)
+    local ft = tabFilter[panelTab]
+    if panel.filter and panel.filter:GetText() ~= (ft or "") and not (panel.filter.HasFocus and panel.filter:HasFocus()) then
+        panel.filter:SetText(ft or "")
+    end
+    if ft then
+        local had = #list > 0
+        list = F.FilterList(list, ft)
+        offset = math.max(0, math.min(offset, #list - 1))
+        if had and #list == 0 then panel.empty:SetText(L.AH_FILTER_NONE:format(ft)) end
         panel.empty:SetShown(#list == 0)
     end
     -- sort / group (the tab's choice; not while busy: the finds come as they come)
@@ -3111,6 +3154,29 @@ local function BuildPanel()
             L.AH_GROUPS, function(k) F:SetGroup(k) end)
     end)
     panel.groupBtn:SetPoint("LEFT", panel.sortBtn, "RIGHT", 6, 0)
+    -- search inside the open tab (by item name or ID; each tab keeps its own text)
+    local fb = CreateFrame("EditBox", "MilkshaksonTraderAHFilter", panel.arrange, "SearchBoxTemplate")
+    fb:SetSize(PW - 24 - 346 - 16, 20)
+    fb:SetPoint("LEFT", panel.groupBtn, "RIGHT", 12, 0)
+    fb:SetAutoFocus(false)
+    if type(fb.Instructions) == "table" then fb.Instructions:SetText(L.AH_FILTER) end
+    -- (Render puts the tab's own text back on a tab switch: equal, so nothing happens;
+    -- the template's clear button changes it without user input and still clears)
+    fb:HookScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        if t ~= (tabFilter[panelTab] or "") then F:SetFilter(panelTab, t) end
+    end)
+    fb:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus(); F:SetFilter(panelTab, "") end)
+    fb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    fb:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L.AH_FILTER)
+        GameTooltip:AddLine(L.AH_FILTER_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    fb:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    panel.filter = fb
     -- busy: a goblin walks back and forth in the list box
     panel.stop = CreateFrame("Button", "MilkshaksonTraderAHStop", panel, "UIPanelButtonTemplate")
     panel.stop:SetSize(PW - 20, 22)

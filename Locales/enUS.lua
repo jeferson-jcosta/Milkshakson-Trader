@@ -328,6 +328,9 @@ L.AH_SORT_TITLE  = "Sort by"
 L.AH_SORT_BY     = "Sort: %s"
 L.AH_SORTS       = { default = "Standard", name = "Name", profit = "Profit", price = "Price", qty = "Quantity", recent = "Most recent" }
 L.AH_GROUP_TITLE = "Group by"
+L.AH_FILTER     = "Search this tab"
+L.AH_FILTER_TIP = "Shows only the items of this tab whose name has this text (or this item ID). Each tab keeps its own search. Esc clears it."
+L.AH_FILTER_NONE= "Nothing in this tab matches \"%s\"."
 L.AH_GROUP_BY    = "Group: %s"
 L.AH_GROUPS      = { none = "None", type = "Type (profession, quest...)" }
 L.AH_GROUP_HEAD  = "%s  |cff999999(%d)|r"
