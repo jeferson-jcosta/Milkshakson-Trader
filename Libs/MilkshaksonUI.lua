@@ -4,7 +4,7 @@
 -- sub-page per addon. Falls back to a standalone window if the Settings
 -- API is unavailable.
 
-local VERSION = 12
+local VERSION = 13
 local lib = _G.MilkshaksonUI
 if lib and (lib.version or 0) >= VERSION then return end
 lib = lib or {}
@@ -482,6 +482,8 @@ end
 --   lib:WhatsNew{ title = "Ready Quests", version = "2.13.0", notes = ns.NOTES,
 --                 db = savedVars, lang = "ptBR", force = true (options button) }
 --   notes = { { v = "2.13.0", en = { "line", ... }, pt = { ... } }, ... } newest first
+--   v13: addon = folder name (icon from its .toc IconTexture) or icon = path,
+--        accent = { r, g, b } (the addon's theme accent; default = faction)
 -- db.seenVersion = last version shown; db.whatsNew == false = don't show on updates.
 ---------------------------------------------------------------------------
 local function VerNum(v)
@@ -496,40 +498,167 @@ local function Markup(line)
     return line
 end
 
-function lib:WhatsNewText(o)
+-- v13: the notes as blocks, drawn with their own look (mini markdown):
+--   "# x" heading · "> x" quote (accent bar) · "---" divider · other lines = bullets
+--   (About: the first line is the lead) · **bold** gold · `code` blue
+-- k = "version" | "head" | "quote" | "rule" | "lead" | "bullet"
+function lib:WhatsNewBlocks(o)
     local pt = (o.lang or (PT and "ptBR" or "enUS")) == "ptBR"
-    -- v11: About pages: o.about = { en = { lines }, pt = { lines } }; "# x" = heading
+    local out = {}
+    local function Line(l, lead)
+        if l == "---" then out[#out + 1] = { k = "rule" }
+        elseif l:sub(1, 2) == "# " then out[#out + 1] = { k = "head", t = Markup(l:sub(3)) }
+        elseif l:sub(1, 2) == "> " then out[#out + 1] = { k = "quote", t = Markup(l:sub(3)) }
+        elseif lead then out[#out + 1] = { k = "lead", t = Markup(l) }
+        else out[#out + 1] = { k = "bullet", t = Markup(l) } end
+    end
+    -- v11: About pages: o.about = { en = { lines }, pt = { lines } }
     if o.about then
-        local out = {}
-        for i, l in ipairs((pt and o.about.pt) or o.about.en or {}) do
-            if l:sub(1, 2) == "# " then
-                out[#out + 1] = " "
-                out[#out + 1] = "|cffffd100" .. l:sub(3) .. "|r"
-            elseif i == 1 then
-                out[#out + 1] = Markup(l)
-            else
-                out[#out + 1] = "|cffbbbbbb-|r " .. Markup(l)
-            end
-        end
-        return table.concat(out, "\n")
+        for i, l in ipairs((pt and o.about.pt) or o.about.en or {}) do Line(l, i == 1) end
+        return out
     end
     local from = (not o.force) and o.db and o.db.seenVersion and VerNum(o.db.seenVersion) or nil
-    local out = {}
     for _, n in ipairs(o.notes or {}) do
         local nv = VerNum(n.v)
         if nv <= VerNum(o.version) and (not from or nv > from) then
-            if #out > 0 then out[#out + 1] = " " end
-            out[#out + 1] = "|cffffd100" .. n.v .. "|r"
-            for _, l in ipairs((pt and n.pt) or n.en or {}) do out[#out + 1] = "|cffbbbbbb-|r " .. Markup(l) end
+            out[#out + 1] = { k = "version", t = n.v }
+            for _, l in ipairs((pt and n.pt) or n.en or {}) do Line(l, false) end
         end
         if not from and not o.force and #out > 0 then break end   -- first time: only the current version
+    end
+    return out
+end
+
+-- the same as plain text (kept for screen readers / tests / old callers)
+function lib:WhatsNewText(o, blocks)
+    local out = {}
+    for _, b in ipairs(blocks or self:WhatsNewBlocks(o)) do
+        if b.k == "version" or b.k == "head" then
+            if #out > 0 then out[#out + 1] = " " end
+            out[#out + 1] = "|cffffd100" .. b.t .. "|r"
+        elseif b.k == "quote" then out[#out + 1] = "|cffffe8a0" .. b.t .. "|r"
+        elseif b.k == "rule" then out[#out + 1] = " "
+        elseif b.k == "lead" then out[#out + 1] = b.t
+        else out[#out + 1] = "|cffbbbbbb-|r " .. b.t end
     end
     return table.concat(out, "\n")
 end
 
+-- v13 look: a header band in the addon's theme color with its icon, big name and
+-- "What's new · v1.2.3"; below, each version as a card title with a line, then
+-- headings, quotes (accent bar) and bullets (accent dots).
+local BODY_W = 440
+local FACTION_ACCENT = { alliance = { 0.4, 0.65, 1 }, horde = { 1, 0.35, 0.2 } }
+
+local function Accent(o)
+    if type(o.accent) == "table" and o.accent[1] then return o.accent end
+    local fac = UnitFactionGroup and UnitFactionGroup("player")
+    return fac == "Horde" and FACTION_ACCENT.horde or FACTION_ACCENT.alliance
+end
+
+local function AddonIcon(o)
+    if o.icon then return o.icon end
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local ic = o.addon and get and get(o.addon, "IconTexture")
+    return type(ic) == "string" and ic ~= "" and ic or "Interface\\Icons\\INV_Misc_Note_01"
+end
+
+local function Height(fs)
+    local h = tonumber(fs:GetStringHeight())
+    return (h and h > 0) and h or 14
+end
+
+local function PoolFS(f, font, r, g, b)
+    f.nfs = f.nfs + 1
+    local fs = f.fsPool[f.nfs]
+    if not fs then
+        fs = f.child:CreateFontString(nil, "ARTWORK")
+        fs:SetJustifyH("LEFT")
+        f.fsPool[f.nfs] = fs
+    end
+    fs:SetFontObject(font)
+    fs:SetTextColor(r, g, b)
+    fs:SetSpacing(2)
+    fs:ClearAllPoints()
+    fs:Show()
+    return fs
+end
+
+local function PoolTex(f, r, g, b, a)
+    f.ntx = f.ntx + 1
+    local t = f.txPool[f.ntx]
+    if not t then t = f.child:CreateTexture(nil, "ARTWORK"); f.txPool[f.ntx] = t end
+    t:SetColorTexture(r, g, b, a)
+    t:ClearAllPoints()
+    t:Show()
+    return t
+end
+
+local function RenderBlocks(f, blocks, ac, pt)
+    for _, fs in ipairs(f.fsPool) do fs:Hide() end
+    for _, t in ipairs(f.txPool) do t:Hide() end
+    f.nfs, f.ntx = 0, 0
+    local y, ar, ag, ab = 0, ac[1], ac[2], ac[3]
+    for i, b in ipairs(blocks) do
+        if b.k == "version" then
+            if i > 1 then y = y - 16 end
+            local fs = PoolFS(f, "GameFontNormalLarge", ar, ag, ab)
+            fs:SetPoint("TOPLEFT", 0, y)
+            fs:SetWidth(BODY_W)
+            fs:SetText((pt and "Versão " or "Version ") .. b.t)
+            y = y - Height(fs) - 4
+            local line = PoolTex(f, ar, ag, ab, 0.55)
+            line:SetPoint("TOPLEFT", 0, y)
+            line:SetSize(BODY_W, 1)
+            y = y - 10
+        elseif b.k == "head" then
+            if i > 1 then y = y - 8 end
+            local fs = PoolFS(f, "GameFontNormalLarge", 1, 0.82, 0)
+            fs:SetPoint("TOPLEFT", 0, y)
+            fs:SetWidth(BODY_W)
+            fs:SetText(b.t)
+            y = y - Height(fs) - 6
+        elseif b.k == "quote" then
+            local fs = PoolFS(f, "GameFontHighlightMedium", 1, 0.91, 0.63)
+            fs:SetPoint("TOPLEFT", 14, y - 3)
+            fs:SetWidth(BODY_W - 14)
+            fs:SetText(b.t)
+            local h = Height(fs) + 6
+            local bg = PoolTex(f, ar, ag, ab, 0.10)
+            bg:SetPoint("TOPLEFT", 0, y)
+            bg:SetSize(BODY_W, h)
+            local bar = PoolTex(f, ar, ag, ab, 0.9)
+            bar:SetPoint("TOPLEFT", 0, y)
+            bar:SetSize(3, h)
+            y = y - h - 10
+        elseif b.k == "rule" then
+            local line = PoolTex(f, 1, 1, 1, 0.15)
+            line:SetPoint("TOPLEFT", 0, y - 4)
+            line:SetSize(BODY_W, 1)
+            y = y - 12
+        elseif b.k == "lead" then
+            local fs = PoolFS(f, "GameFontHighlightMedium", 1, 1, 1)
+            fs:SetPoint("TOPLEFT", 0, y)
+            fs:SetWidth(BODY_W)
+            fs:SetText(b.t)
+            y = y - Height(fs) - 10
+        else
+            local dot = PoolTex(f, ar, ag, ab, 1)
+            dot:SetPoint("TOPLEFT", 3, y - 5)
+            dot:SetSize(5, 5)
+            local fs = PoolFS(f, "GameFontHighlight", 0.86, 0.86, 0.86)
+            fs:SetPoint("TOPLEFT", 16, y)
+            fs:SetWidth(BODY_W - 16)
+            fs:SetText(b.t)
+            y = y - Height(fs) - 7
+        end
+    end
+    return -y + 6
+end
+
 local function BuildWhatsNew()
     local f = CreateFrame("Frame", "MilkshaksonWhatsNew", UIParent, "BackdropTemplate")
-    f:SetSize(460, 360)
+    f:SetSize(500, 470)
     f:SetPoint("CENTER", 0, 60)
     f:SetFrameStrata("DIALOG")
     f:SetToplevel(true)
@@ -545,25 +674,45 @@ local function BuildWhatsNew()
         f:SetBackdropColor(0.04, 0.04, 0.06, 0.96)
         f:SetBackdropBorderColor(1, 0.82, 0, 0.9)
     end
-    f.title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    f.title:SetPoint("TOPLEFT", 16, -14)
+    -- header band: theme color fading to the right, icon, name, "What's new · v"
+    f.band = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.band:SetPoint("TOPLEFT", 4, -4)
+    f.band:SetPoint("TOPRIGHT", -4, -4)
+    f.band:SetHeight(66)
+    f.bandLine = f:CreateTexture(nil, "ARTWORK")
+    f.bandLine:SetPoint("TOPLEFT", f.band, "BOTTOMLEFT")
+    f.bandLine:SetPoint("TOPRIGHT", f.band, "BOTTOMRIGHT")
+    f.bandLine:SetHeight(2)
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(46, 46)
+    f.icon:SetPoint("TOPLEFT", 16, -14)
+    f.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    f.title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalHuge")
+    f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 12, -2)
     f.title:SetPoint("RIGHT", -36, 0)
     f.title:SetJustifyH("LEFT")
+    f.title:SetTextColor(1, 1, 1)
+    f.sub = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -5)
+    f.sub:SetJustifyH("LEFT")
     local x = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     x:SetPoint("TOPRIGHT", -2, -2)
     x:SetScript("OnClick", function() lib:CloseWhatsNew() end)
     local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    sf:SetPoint("TOPLEFT", 16, -42)
-    sf:SetPoint("BOTTOMRIGHT", -34, 48)
+    sf:SetPoint("TOPLEFT", 20, -86)
+    sf:SetPoint("BOTTOMRIGHT", -36, 50)
     local child = CreateFrame("Frame", nil, sf)
-    child:SetSize(400, 10)
+    child:SetSize(BODY_W, 10)
     sf:SetScrollChild(child)
+    -- the whole text in one hidden string (old callers / tests); the page is drawn in blocks
     f.body = child:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    f.body:SetPoint("TOPLEFT")
-    f.body:SetWidth(400)
-    f.body:SetJustifyH("LEFT")
-    f.body:SetSpacing(3)
+    f.body:Hide()
+    f.fsPool, f.txPool, f.nfs, f.ntx = {}, {}, 0, 0
     f.child, f.scroll = child, sf
+    f.foot = f:CreateTexture(nil, "ARTWORK")
+    f.foot:SetPoint("BOTTOMLEFT", 4, 44)
+    f.foot:SetPoint("BOTTOMRIGHT", -4, 44)
+    f.foot:SetHeight(1)
     local cb = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
     cb:SetSize(22, 22)
     cb:SetPoint("BOTTOMLEFT", 12, 12)
@@ -601,16 +750,30 @@ function lib:NextWhatsNew()
         return
     end
     local o = table.remove(q, 1)
-    local text = self:WhatsNewText(o)
+    local blocks = self:WhatsNewBlocks(o)
+    local text = self:WhatsNewText(o, blocks)
     if o.db and not o.force then o.db.seenVersion = o.version end
     if text == "" then return self:NextWhatsNew() end
     local f = self.wnFrame or BuildWhatsNew()
     self.wnFrame = f
     local pt = (o.lang or (PT and "ptBR" or "enUS")) == "ptBR"
     f.current = o
-    f.title:SetText(("%s %s - %s"):format(o.title or "", o.version or "", o.about and (pt and "Sobre" or "About") or (pt and "Novidades" or "What's new")))
+    local ac = Accent(o)
+    local ar, ag, ab = ac[1], ac[2], ac[3]
+    f.title:SetText(o.title or "")
+    f.sub:SetText(("%s  ·  v%s"):format(o.about and (pt and "Sobre" or "About") or (pt and "Novidades" or "What's new"), o.version or ""))
+    f.sub:SetTextColor(ar, ag, ab)
+    f.icon:SetTexture(AddonIcon(o))
+    f.band:SetColorTexture(1, 1, 1, 1)
+    if not (CreateColor and pcall(f.band.SetGradient, f.band, "HORIZONTAL",
+            CreateColor(ar, ag, ab, 0.45), CreateColor(ar, ag, ab, 0.04))) then
+        f.band:SetColorTexture(ar, ag, ab, 0.25)
+    end
+    f.bandLine:SetColorTexture(ar, ag, ab, 0.9)
+    f.foot:SetColorTexture(ar, ag, ab, 0.35)
+    if f.SetBackdropBorderColor then f:SetBackdropBorderColor(ar, ag, ab, 0.95) end
     f.body:SetText(text)
-    f.child:SetHeight((tonumber(f.body:GetStringHeight()) or 100) + 10)
+    f.child:SetHeight(RenderBlocks(f, blocks, ac, pt))
     if f.scroll.SetVerticalScroll then f.scroll:SetVerticalScroll(0) end
     f.cbText:SetText(pt and "Mostrar as novidades quando o addon atualizar" or "Show what's new when the addon updates")
     f.cb:SetShown(o.db ~= nil and not o.about)

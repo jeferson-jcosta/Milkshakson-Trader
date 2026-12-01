@@ -1,8 +1,8 @@
-# Milkshakson - Trader
+# 💰 Milkshakson - Trader
 
 Keeps a history of your **trades with other players**: what you gave, what you received (items and money), with whom, where and when. One history for the whole account, all characters together.
 
-## How it works
+## ⚙️ How it works
 
 Trade normally. When the game says **Trade complete**, the trade is saved (cancelled trades are not). A summary is printed in the chat.
 
@@ -14,7 +14,7 @@ Trade normally. When the game says **Trade complete**, the trade is saved (cance
 
 Only the game's own trade window is used. No other addon needed.
 
-## Auction House
+## 🏛️ Auction House
 
 At the Auction House a panel opens beside it: buy & resell suggestions (Whole AH, Popular, My list) and the **Vendor** tab — items listed for less than an NPC vendor pays. Buy them (you confirm every purchase), take them from the mailbox, and at any merchant the button "Sell AH buys" sells only what you bought for this.
 
@@ -24,7 +24,7 @@ Every tab has its own **search box** (item name or ID), and can be **sorted** (n
 
 **Profile** (Options): the same lists for the whole account, or separate lists per character (My list, Ignored, bought items, To use).
 
-## Commands
+## ⌨️ Commands
 
 | Command | |
 | --- | --- |
@@ -37,12 +37,12 @@ Every tab has its own **search box** (item name or ID), and can be **sorted** (n
 | `/tr clear` | Delete the whole history (asks first) |
 | `/tr lang <code\|auto>` | Language |
 
-## Where the data is
+## 💾 Where the data is
 
 `WTF\Account\<account>\SavedVariables\Milkshakson-Trader.lua`. Removing the addon keeps it; deleting that file or the WTF folder loses it. Export or copy the file to keep a backup.
 
 The format is ready for an optional companion app that copies the history to a remote database: see [SYNC.md](SYNC.md).
 
-## License
+## 📄 License
 
 MIT
