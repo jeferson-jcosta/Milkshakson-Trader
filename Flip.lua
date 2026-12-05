@@ -1732,6 +1732,7 @@ local function BuildWatch()
     if ns.Theme then ns.Theme:Skin(f, "window", 180) end
     f:EnableMouse(true)
     f:SetMovable(true)
+    if MilkshaksonUI and MilkshaksonUI.Fit then MilkshaksonUI:Fit(f) end
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
@@ -2972,6 +2973,7 @@ local function BuildPanel()
     panel:EnableMouse(true)
     -- drag it anywhere (it stays beside the AH where you leave it); Options: back to automatic
     panel:SetMovable(true)
+    if MilkshaksonUI and MilkshaksonUI.Fit then MilkshaksonUI:Fit(panel) end
     panel:SetClampedToScreen(true)
     panel:RegisterForDrag("LeftButton")
     panel:SetScript("OnDragStart", panel.StartMoving)

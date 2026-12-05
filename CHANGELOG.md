@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Windows fit your monitor:** on a smaller screen (or a bigger UI scale) a window bigger than the screen gets smaller / scaled down to fit and stays inside the screen; again when the resolution or UI scale changes (shared MilkshaksonUI v14).
+
 - **What's new window redesigned:** header in the addon's theme color with its icon, a card per version, headings, quotes and bullets (shared MilkshaksonUI v13). README with emoji headings.
 - **Search inside every tab** of the AH panel: a search box beside Sort / Group shows only the items whose name has the text (or that item ID). Each tab keeps its own search; Esc or the box's clear button shows everything again.
 - **Warning for many cheap units**: the Auction House shows what is listed, never what sells, so a big cheap stack may never sell. When a bargain is 20 units or more at 1 gold each or less, its row gets a warning icon (and a line in its tooltip), and the purchase window adds a **Caution** line (with Auctionator: how many are usually listed) and a note. Buy stays on: you decide. Limits in Options > Auction House (0 units = off).

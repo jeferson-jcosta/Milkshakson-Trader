@@ -341,6 +341,7 @@ local function Build()
     end
     ns.Theme:Skin(frame, "window", 220)
     frame:SetMovable(true)
+    if MilkshaksonUI and MilkshaksonUI.Fit then MilkshaksonUI:Fit(frame) end
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)

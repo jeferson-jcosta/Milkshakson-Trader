@@ -4,7 +4,7 @@
 -- sub-page per addon. Falls back to a standalone window if the Settings
 -- API is unavailable.
 
-local VERSION = 13
+local VERSION = 14
 local lib = _G.MilkshaksonUI
 if lib and (lib.version or 0) >= VERSION then return end
 lib = lib or {}
@@ -729,7 +729,57 @@ local function BuildWhatsNew()
     ok:SetText(OKAY or "OK")
     ok:SetScript("OnClick", function() lib:CloseWhatsNew() end)
     f:Hide()
+    lib:Fit(f)
     return f
+end
+
+---------------------------------------------------------------------------
+-- v14: windows fit the monitor. Bigger than the screen -> a resizable window
+-- gets smaller (not under its minimum), then any window is scaled down; kept
+-- inside the screen. Again when shown and when the resolution / UI scale changes.
+---------------------------------------------------------------------------
+lib.fitFrames = lib.fitFrames or {}
+
+local function FitNow(f)
+    if not (f and UIParent) then return end
+    local sw, sh = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
+    local w, h = f:GetWidth() or 0, f:GetHeight() or 0
+    if sw <= 0 or sh <= 0 or w <= 0 or h <= 0 then return end
+    local m = lib.fitFrames[f] or 16
+    if f.IsResizable and f:IsResizable() then
+        local minW, minH = 0, 0
+        if f.GetResizeBounds then minW, minH = f:GetResizeBounds() end
+        local nw = math.max(math.min(w, sw - m), tonumber(minW) or 0)
+        local nh = math.max(math.min(h, sh - m), tonumber(minH) or 0)
+        if nw < w or nh < h then f:SetSize(nw, nh); w, h = nw, nh end
+    end
+    local s = math.min(1, (sw - m) / w, (sh - m) / h)
+    local cur = f.GetScale and f:GetScale() or 1
+    if f.SetScale and math.abs((tonumber(cur) or 1) - s) > 0.01 then f:SetScale(s) end
+    if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+end
+
+function lib:FitNow(f) FitNow(f) end
+
+function lib:Fit(f, margin)
+    if not f or self.fitFrames[f] then return end
+    self.fitFrames[f] = margin or 16
+    if f.HookScript then
+        f:HookScript("OnShow", FitNow)
+        -- windows that grow with their content (not by the user's drag)
+        f:HookScript("OnSizeChanged", function(fr) if not (fr.IsResizable and fr:IsResizable()) then FitNow(fr) end end)
+    end
+    if not self.fitEv and CreateFrame then
+        local ev = CreateFrame("Frame")
+        for _, e in ipairs({ "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
+        ev:SetScript("OnEvent", function(_, e)
+            if e ~= "DISPLAY_SIZE_CHANGED" and e ~= "UI_SCALE_CHANGED" then return end
+            local function All() for fr in pairs(lib.fitFrames) do if fr:IsShown() then FitNow(fr) end end end
+            if C_Timer and C_Timer.After then C_Timer.After(0, All) else All() end
+        end)
+        self.fitEv = ev
+    end
+    if f.IsShown and f:IsShown() then FitNow(f) end
 end
 
 function lib:CloseWhatsNew()
