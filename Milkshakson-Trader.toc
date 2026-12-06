@@ -6,6 +6,7 @@
 ## Author: JJC
 ## Version: 0.1.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## OptionalDeps: Milkshakson-Translations
 ## SavedVariables: MilkshaksonTraderDB
 ## AddonCompartmentFunc: MilkshaksonTrader_OnAddonCompartmentClick
 

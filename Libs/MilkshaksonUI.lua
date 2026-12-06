@@ -4,7 +4,7 @@
 -- sub-page per addon. Falls back to a standalone window if the Settings
 -- API is unavailable.
 
-local VERSION = 14
+local VERSION = 15
 local lib = _G.MilkshaksonUI
 if lib and (lib.version or 0) >= VERSION then return end
 lib = lib or {}
@@ -353,6 +353,68 @@ local function CopyBox(p, label, value)
     eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     p.y = p.y - 44
+end
+
+---------------------------------------------------------------------------
+-- Performance meter (v15): time spent in an addon's own handlers, measured
+-- with debugprofilestop (ms). Always on: two clock reads per call. Kept in
+-- the addon's saved variables (store.perf = this session, store.perfLast =
+-- the one before), so a freeze can be found after the game is closed.
+-- slow = calls of 16 ms or more (a dropped frame at 60 fps).
+---------------------------------------------------------------------------
+local SLOW_MS = 16
+function lib:Perf()
+    local P = { t = {}, since = GetTime and GetTime() or 0 }
+    local clock = debugprofilestop
+    local function Record(name, t0, ...)
+        local ms = clock() - t0
+        local e = P.t[name]
+        if not e then e = { n = 0, ms = 0, max = 0, slow = 0 }; P.t[name] = e end
+        e.n = e.n + 1
+        e.ms = e.ms + ms
+        if ms > e.max then e.max = ms; e.maxAt = date and date("%H:%M:%S") or nil end
+        if ms >= SLOW_MS then e.slow = e.slow + 1 end
+        return ...
+    end
+    -- fn wrapped: same arguments and results; an error still goes to the game.
+    function P:Wrap(name, fn)
+        if type(clock) ~= "function" or type(fn) ~= "function" then return fn end
+        return function(...)
+            local t0 = clock()
+            return Record(name, t0, fn(...))
+        end
+    end
+    -- fn(...) now, timed under name (e.g. one name per event).
+    function P:Run(name, fn, ...)
+        if type(clock) ~= "function" then return fn(...) end
+        local t0 = clock()
+        return Record(name, t0, fn(...))
+    end
+    -- store = the addon's saved table: keeps this session's numbers there.
+    function P:Attach(store)
+        if type(store) ~= "table" then return end
+        if type(store.perf) == "table" then store.perfLast = store.perf end
+        store.perf = { since = time and time() or 0, t = P.t }
+    end
+    function P:Reset()
+        wipe(P.t)
+        P.since = GetTime and GetTime() or 0
+    end
+    -- Lines, most total time first.
+    function P:Report(max)
+        local list, total = {}, 0
+        for name, e in pairs(P.t) do list[#list + 1] = { name, e }; total = total + e.ms end
+        table.sort(list, function(a, b) return a[2].ms > b[2].ms end)
+        local secs = math.max(1, (GetTime and GetTime() or 0) - P.since)
+        local out = { ("%s %d min: %.0f ms (%.2f ms/s)"):format(PT and "Sessão" or "Session", math.floor(secs / 60), total, total / secs) }
+        for i = 1, math.min(#list, max or 12) do
+            local name, e = list[i][1], list[i][2]
+            out[#out + 1] = ("%s: %d x, %.0f ms, %s %.1f ms%s%s"):format(name, e.n, e.ms, PT and "pior" or "worst", e.max,
+                e.maxAt and (" (" .. e.maxAt .. ")") or "", e.slow > 0 and ((PT and ", lentas " or ", slow ") .. e.slow) or "")
+        end
+        return out
+    end
+    return P
 end
 
 ---------------------------------------------------------------------------

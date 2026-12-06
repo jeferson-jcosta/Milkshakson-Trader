@@ -2272,9 +2272,10 @@ local ASC = { name = true, price = true }
 function F:GroupOf(id)
     local _, itype, isub, _, _, classID, subID = Call("C_Item.GetItemInfoInstant", id)
     if not classID then return "~", L.AH_GROUP_OTHER end
-    local cname = (L.ITEM_CLASS and L.ITEM_CLASS[classID]) or NonEmpty(itype) or L.AH_GROUP_OTHER
+    -- the game's own names (its language), the table only when the game gives none
+    local cname = NonEmpty(itype) or (L.ITEM_CLASS and L.ITEM_CLASS[classID]) or L.AH_GROUP_OTHER
     if SUBTYPED[classID] and subID then
-        local sname = (L.ITEM_SUBCLASS and L.ITEM_SUBCLASS[classID] and L.ITEM_SUBCLASS[classID][subID]) or NonEmpty(isub)
+        local sname = NonEmpty(isub) or (L.ITEM_SUBCLASS and L.ITEM_SUBCLASS[classID] and L.ITEM_SUBCLASS[classID][subID])
         if sname and sname ~= cname then return cname .. " - " .. sname, cname .. " - " .. sname end
     end
     return cname, cname
