@@ -1,6 +1,6 @@
 # Changelog - Milkshakson - Trader
 
-## Unreleased
+## 0.2.0
 
 - **Translation packs:** a separate addon (for example "Milkshakson-Translations") can add a new language without changing this one; the language picker in the options lists it (shared MilkshaksonUI v15, see README).
 - **Item groups in the game's language:** Group by type uses the game's own category names (Trade Goods - Cloth...), in your client's language; the addon's own list only when the game gives none.
