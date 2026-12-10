@@ -862,11 +862,32 @@ function F:Post(itemID, fresh)
     local loc, stack = BagLocation(itemID)
     if not loc then Say(L.AH_POST_NOITEM); return end
     local qty = math.min(stack or bag, h and math.max(1, h.qty - (h.posted or 0)) or bag)
-    -- The game's Sell tab is never filled in from here: calling its code
-    -- (setting the item, the price inputs) taints it, and its Create Auction
-    -- button would then be blocked by the game, which blames this addon. The
-    -- player puts the item in the Sell tab and types the price shown here.
-    if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then Say(L.AH_PREP_NOAH); return end
+    local ahf = AuctionHouseFrame
+    if not (ahf and ahf.SetPostItem and ahf:IsShown()) then Say(L.AH_PREP_NOAH); return end
+    local ok, err = pcall(ahf.SetPostItem, ahf, loc)
+    if not ok then Say(L.AH_POST_FAILED:format(tostring(err))); return end
+    local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
+    local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
+    local sf = isItem and ahf.ItemSellFrame or ahf.CommoditiesSellFrame
+    -- the Sell tab fills in the market price when its search answers: set ours after it
+    local d = { time = time(), itemID = itemID, price = price, qty = qty, tries = {} }
+    settings.ahLastSell = d
+    local function Fill()
+        local t = { at = GetTime(), shown = sf and sf:IsShown() or false,
+            price = sf and sf.PriceInput ~= nil, setAmount = sf and sf.PriceInput and sf.PriceInput.SetAmount ~= nil }
+        if t.shown then
+            if t.setAmount then t.okPrice = pcall(sf.PriceInput.SetAmount, sf.PriceInput, price) end
+            if sf.QuantityInput and sf.QuantityInput.SetQuantity then t.okQty = pcall(sf.QuantityInput.SetQuantity, sf.QuantityInput, qty) end
+            if sf.PriceInput and sf.PriceInput.GetAmount then
+                local ok, v = pcall(sf.PriceInput.GetAmount, sf.PriceInput)
+                t.read = ok and v or nil
+            end
+        end
+        d.tries[#d.tries + 1] = t
+    end
+    -- the tab fills in its own price when its search answers: set ours again after it
+    Fill()
+    for _, delay in ipairs({ 0.3, 0.8, 1.5, 3, 5 }) do C_Timer.After(delay, Fill) end
     posting = { itemID = itemID, qty = qty, unit = price, prepared = true }
     local mine = posting
     C_Timer.After(180, function() if posting == mine then posting = nil end end)
@@ -876,6 +897,65 @@ function F:Post(itemID, fresh)
     Say(L.AH_SELL_WORTH:format(ItemName(itemID), cheapest and Money(cheapest) or L.AH_NONE_ELSE, Money(price),
         Money(math.floor(netU * qty)), Money(profit), pct))
     Say(L.AH_PREPARED:format(qty, ItemName(itemID), Money(price)))
+end
+
+-- Posts with the game API; every failure is reported in the chat and kept in
+-- MilkshaksonTraderDB.settings.ahLastPost for debugging.
+function F:DoPost(itemID, qty, unit, confirm, retried)
+    local d = { time = time(), itemID = itemID, qty = qty, unit = unit, events = {} }
+    settings.ahLastPost = d
+    if not unit or unit <= 0 then d.fail = "price"; Say(L.AH_POST_BADPRICE); return end
+    local loc, stack = BagLocation(itemID)
+    d.loc, d.stack = loc ~= nil, stack
+    if not loc then d.fail = "bags"; Say(L.AH_POST_NOITEM); return end
+    -- one stack per posting: a quantity bigger than the stack is ignored by the game
+    -- (safe default; Blizzard's Sell tab also posts from one item location)
+    if stack and qty > stack then qty = stack; d.qty, d.split = qty, true end
+    -- Same order as Blizzard's Sell tab: nothing but the item status before the call
+    -- (the 3 fireworks posted with a direct call; with extra checks first the elixir got no answer).
+    local status = Call("C_AuctionHouse.GetItemCommodityStatus", loc)
+    d.status = status
+    local isItem = Enum and Enum.ItemCommodityStatus and status == Enum.ItemCommodityStatus.Item
+    posting = { itemID = itemID, qty = qty, unit = unit, isItem = isItem }
+    local fn = isItem and (confirm and "C_AuctionHouse.ConfirmPostItem" or "C_AuctionHouse.PostItem")
+        or (confirm and "C_AuctionHouse.ConfirmPostCommodity" or "C_AuctionHouse.PostCommodity")
+    local f = Fn(fn)
+    if not f then d.fail = "missing " .. fn; Say(L.AH_POST_FAILED:format(fn)); posting = nil; return end
+    local ok, ret
+    if isItem then
+        ok, ret = pcall(f, loc, settings.ahDuration, qty, nil, unit)
+    else
+        ok, ret = pcall(f, loc, settings.ahDuration, qty, unit)
+    end
+    d.call, d.ok, d.ret = fn, ok, ok and tostring(ret) or nil
+    -- diagnostics after the call
+    d.valid = Call("C_AuctionHouse.IsSellItemValid", loc, false)
+    d.copper = Call("C_AuctionHouse.SupportsCopperValues")
+    d.ready = Call("C_AuctionHouse.IsThrottledMessageSystemReady")
+    d.available = Call("C_AuctionHouse.GetAvailablePostCount", loc)
+    d.duration = settings.ahDuration
+    if not ok then
+        d.fail = tostring(ret)
+        posting = nil
+        Say(L.AH_POST_FAILED:format(tostring(ret)))
+        return
+    end
+    if ret == true and not confirm then
+        -- needsConfirmation (price far from the market): ask, then ConfirmPost*
+        d.events[#d.events + 1] = "needsConfirmation"
+        posting = nil
+        if StaticPopup_Hide then pcall(StaticPopup_Hide, "AUCTION_HOUSE_POST_WARNING") end
+        F:Confirm(L.AH_POST_WARN, nil, function() F:DoPost(itemID, qty, unit, true) end)
+        return
+    end
+    local mine = posting
+    C_Timer.After(6, function()
+        if posting == mine then
+            posting = nil
+            d.fail = d.fail or "no reply"
+            Say(L.AH_POST_NOREPLY:format(qty, Money(unit)))
+        end
+    end)
 end
 
 local function Posted()
@@ -2073,12 +2153,25 @@ function F:SearchAH(itemID)
     C_Timer.After(1, function() F:OpenAHSearch(itemID) end)
 end
 
--- The game's Auction House is never driven from here (its Buy tab, search box
--- and buttons are Blizzard code: calling them taints them). Only a hint.
+-- The game's Buy tab with the item's name in its search box, searched.
+-- What worked is kept in settings.ahLastOpen (diagnostics).
 function F:OpenAHSearch(itemID)
+    local ahf = AuctionHouseFrame
+    local d = { t = time(), itemID = itemID, steps = {} }
+    settings.ahLastOpen = d
+    if not (ahf and ahf:IsShown()) then d.steps[1] = "no AH"; Say(L.AH_PREP_NOAH); return false end
     local name = ItemName(itemID)
-    if name:find("^item:") then return false end
-    Say(L.AH_SEARCH_HINT:format(name))
+    if name:find("^item:") then d.steps[1] = "no name"; return false end
+    if ahf.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+        d.steps[#d.steps + 1] = "buy tab " .. tostring(pcall(ahf.SetDisplayMode, ahf, AuctionHouseFrameDisplayMode.Buy))
+    end
+    local bar = ahf.SearchBar
+    local box = bar and bar.SearchBox
+    if not (box and box.SetText) then d.steps[#d.steps + 1] = "no search box"; return false end
+    box:SetText(name)
+    if bar.StartSearch then
+        d.steps[#d.steps + 1] = "search " .. tostring(pcall(bar.StartSearch, bar))
+    end
     return true
 end
 
@@ -3277,6 +3370,17 @@ function F:OnEvent(event, ...)
         F:Render()
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" then
         Posted()
+    elseif event == "AUCTION_HOUSE_POST_WARNING" then
+        -- the game wants a second confirmation (price far from the market)
+        local p = posting
+        if p then
+            local d = settings.ahLastPost
+            if d then d.events[#d.events + 1] = event end
+            posting = nil
+            -- Blizzard's AH shows its own warning too, but its button only confirms its own Sell tab
+            if StaticPopup_Hide then pcall(StaticPopup_Hide, "AUCTION_HOUSE_POST_WARNING") end
+            F:Confirm(L.AH_POST_WARN, nil, function() F:DoPost(p.itemID, p.qty, p.unit, true) end)
+        end
     elseif event == "AUCTION_HOUSE_POST_ERROR" or event == "UI_ERROR_MESSAGE" then
         if posting then
             local _, msg = ...

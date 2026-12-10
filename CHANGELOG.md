@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- **No more "blocked action" risk (shared MilkshaksonUI v16):** the addons' dialogs (copy link, confirmations) are their own windows; the game's popup system is never used (using it could make the game block one of its own actions, blame the addon and offer to disable it). If the game ever blocks something from a Milkshakson addon, the chat says which function, so it gets fixed.
-- **Auction House:** the addon no longer fills in the game's Sell tab or drives its search: it tells you the item, quantity and price, you put it in the Sell tab and click Create Auction (filling the game's tab from an addon could get the game to block Create Auction).
 - **Translation packs:** a separate addon (for example "Milkshakson-Translations") can add a new language without changing this one; the language picker in the options lists it (shared MilkshaksonUI v15, see README).
 - **Item groups in the game's language:** Group by type uses the game's own category names (Trade Goods - Cloth...), in your client's language; the addon's own list only when the game gives none.
 

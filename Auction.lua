@@ -20,7 +20,7 @@ A.FUNCS = {
     "C_AuctionHouse.ReplicateItems", "C_AuctionHouse.GetNumReplicateItems", "C_AuctionHouse.GetReplicateItemInfo",
     "C_AuctionHouse.CalculateCommodityDeposit", "C_AuctionHouse.CalculateItemDeposit",
     "C_AuctionHouse.StartCommoditiesPurchase", "C_AuctionHouse.ConfirmCommoditiesPurchase",
-    "C_AuctionHouse.PlaceBid",
+    "C_AuctionHouse.PlaceBid", "C_AuctionHouse.PostCommodity", "C_AuctionHouse.PostItem",
     "C_AuctionHouse.GetOwnedAuctions", "C_AuctionHouse.QueryOwnedAuctions", "C_AuctionHouse.IsThrottledMessageSystemReady",
     "C_AuctionHouse.GetCancelCost", "C_AuctionHouse.CancelAuction",
     -- classic auction API
