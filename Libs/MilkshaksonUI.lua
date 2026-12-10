@@ -4,7 +4,7 @@
 -- sub-page per addon. Falls back to a standalone window if the Settings
 -- API is unavailable.
 
-local VERSION = 15
+local VERSION = 16
 local lib = _G.MilkshaksonUI
 if lib and (lib.version or 0) >= VERSION then return end
 lib = lib or {}
@@ -395,6 +395,7 @@ function lib:Perf()
         if type(store) ~= "table" then return end
         if type(store.perf) == "table" then store.perfLast = store.perf end
         store.perf = { since = time and time() or 0, t = P.t }
+        lib.blockedStores[store] = true -- v16: blocked actions are kept here too
     end
     function P:Reset()
         wipe(P.t)
@@ -418,30 +419,184 @@ function lib:Perf()
 end
 
 ---------------------------------------------------------------------------
+-- v16: own dialog. The game's StaticPopup system must never be used by an
+-- addon (writing StaticPopupDialogs or calling StaticPopup_Show/Hide taints
+-- the game's popups: Esc then fails with "action only available to the
+-- Blizzard UI" and the game offers to disable the addon).
+--   UI:Dialog({ text = "...", edit = "initial" | nil, copy = true|nil,
+--               accept = "OK", cancel = "Cancel" | false,
+--               onAccept = function(text) end, onCancel = function() end })
+-- Esc and Cancel close it; Enter = accept. One dialog at a time.
+---------------------------------------------------------------------------
+local function BuildDialog()
+    local f = CreateFrame("Frame", "MilkshaksonUIDialog", UIParent, "BackdropTemplate")
+    f:SetSize(420, 130)
+    f:SetPoint("CENTER", 0, 180)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetToplevel(true)
+    f:EnableMouse(true)
+    f:SetClampedToScreen(true)
+    if f.SetBackdrop then
+        f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 24,
+            insets = { left = 6, right = 6, top = 6, bottom = 6 } })
+    end
+    f.text = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    f.text:SetPoint("TOP", 0, -18)
+    f.text:SetWidth(380)
+    f.edit = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    f.edit:SetSize(370, 22)
+    f.edit:SetAutoFocus(false)
+    f.ok = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.ok:SetSize(110, 22)
+    f.no = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    f.no:SetSize(110, 22)
+    local function Close(accepted)
+        local o = f.opts
+        f.opts = nil
+        f:Hide()
+        if not o then return end
+        if accepted then
+            if o.onAccept then o.onAccept(f.edit:GetText()) end
+        elseif o.onCancel then
+            o.onCancel()
+        end
+    end
+    f.Close = Close
+    f.ok:SetScript("OnClick", function() Close(true) end)
+    f.no:SetScript("OnClick", function() Close(false) end)
+    f.edit:SetScript("OnEnterPressed", function() Close(true) end)
+    f.edit:SetScript("OnEscapePressed", function() Close(false) end)
+    f.edit:SetScript("OnTextChanged", function(eb, user)
+        local o = f.opts
+        if user and o and o.copy and eb:GetText() ~= o.edit then eb:SetText(o.edit or ""); eb:HighlightText() end
+    end)
+    f:SetScript("OnHide", function() if f.opts then Close(false) end end)
+    f:Hide()
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "MilkshaksonUIDialog") end -- Esc closes it (our frame, by name)
+    return f
+end
+
+function lib:Dialog(o)
+    if type(o) ~= "table" then return end
+    local f = self.dialog or BuildDialog()
+    self.dialog = f
+    if f:IsShown() then f.opts = nil; f:Hide() end
+    f.opts = o
+    f.text:SetText(o.text or "")
+    local sh = tonumber(f.text:GetStringHeight()) or 14
+    local h = 44 + sh
+    local hasEdit = o.edit ~= nil
+    f.edit:SetShown(hasEdit)
+    if hasEdit then
+        f.edit:ClearAllPoints()
+        f.edit:SetPoint("TOP", f.text, "BOTTOM", 0, -10)
+        f.edit:SetText(o.edit or "")
+        h = h + 32
+    end
+    f.ok:SetText(o.accept or OKAY or "OK")
+    f.ok:ClearAllPoints()
+    f.no:ClearAllPoints()
+    if o.cancel == false then
+        f.no:Hide()
+        f.ok:SetPoint("BOTTOM", 0, 16)
+    else
+        f.no:Show()
+        f.no:SetText(o.cancel or CANCEL or "Cancel")
+        f.ok:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, 16)
+        f.no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 4, 16)
+    end
+    f:SetHeight(h + 30)
+    f:Show()
+    f:Raise()
+    if hasEdit then
+        f.edit:SetFocus()
+        f.edit:HighlightText()
+    end
+    return f
+end
+
+-- v16: shift-click link into the chat box being typed in. Only the edit box's
+-- own method is called (never the game's chat Lua, which an addon taints).
+function lib:InsertLink(link)
+    if not link then return false end
+    local get = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
+    local eb = get and get()
+    if eb and eb.Insert then eb:Insert(link); return true end
+    return false
+end
+
+-- v16: big warning text in the middle of the screen, on our own frame (the
+-- game's RaidWarningFrame / RaidNotice_AddMessage are Blizzard code).
+function lib:Notice(text, r, g, b)
+    local f = self.noticeFrame
+    if not f then
+        f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(800, 40)
+        f:SetPoint("TOP", UIParent, "TOP", 0, -180)
+        f:SetFrameStrata("HIGH")
+        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        f.text:SetAllPoints()
+        f:SetScript("OnUpdate", function(fr, el)
+            fr.left = fr.left - el
+            if fr.left <= 0 then fr:Hide() elseif fr.left < 1 then fr:SetAlpha(fr.left) end
+        end)
+        f:Hide()
+        self.noticeFrame = f
+    end
+    f.text:SetText(text or "")
+    f.text:SetTextColor(r or 1, g or 0.3, b or 0.1)
+    f.left = 5
+    f:SetAlpha(1)
+    f:Show()
+end
+
+---------------------------------------------------------------------------
 -- "Buy me a coffee" banner at the top of every Milkshakson options page.
 -- Addons can't open a browser: the buttons show the link selected in a
--- popup, ready for Ctrl+C.
+-- dialog, ready for Ctrl+C.
 ---------------------------------------------------------------------------
 function lib:CopyLink(title, value)
-    if not (StaticPopupDialogs and StaticPopup_Show) then return end
-    if not StaticPopupDialogs.MILKSHAKSON_COPY_LINK then
-        StaticPopupDialogs.MILKSHAKSON_COPY_LINK = {
-            text = "%s", button1 = OKAY or "OK", hasEditBox = true, editBoxWidth = 380,
-            timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-            OnShow = function(self, data)
-                local eb = self.editBox or self.EditBox
-                if eb then eb:SetText(data or ""); eb:SetFocus(); eb:HighlightText() end
-            end,
-            EditBoxOnTextChanged = function(self, data)
-                if data and self:GetText() ~= data then self:SetText(data); self:HighlightText() end
-            end,
-            EditBoxOnEnterPressed = function(self) self:GetParent():Hide() end,
-            EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-        }
-    end
-    StaticPopup_Show("MILKSHAKSON_COPY_LINK", title .. "\n" .. (PT and "Ctrl+C para copiar, depois cole no navegador ou no app do banco."
-        or "Ctrl+C to copy, then paste it in your browser or bank app."), nil, value)
+    self:Dialog({
+        text = title .. "\n" .. (PT and "Ctrl+C para copiar, depois cole no navegador ou no app do banco."
+            or "Ctrl+C to copy, then paste it in your browser or bank app."),
+        edit = value or "", copy = true, cancel = false,
+    })
 end
+
+---------------------------------------------------------------------------
+-- v16: blocked-action watch. If the game ever blocks a call from one of our
+-- addons (ADDON_ACTION_BLOCKED / ADDON_ACTION_FORBIDDEN), say which function
+-- in the chat and keep it in the addon's saved table (store.blocked, through
+-- Perf():Attach), so the exact cause is known and fixed.
+---------------------------------------------------------------------------
+lib.blockedStores = lib.blockedStores or {}
+function lib:WatchBlocked()
+-- store = the addon's saved table: blocked actions are kept in store.blocked.
+function lib:KeepBlocked(store) if type(store) == "table" then lib.blockedStores[store] = true end end
+    if self.blockedEv then return end
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("ADDON_ACTION_BLOCKED")
+    ev:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+    ev:SetScript("OnEvent", function(_, event, addon, func)
+        if type(addon) ~= "string" or not addon:find("^Milkshakson%-") then return end
+        local e = { addon = addon, func = tostring(func or "?"), event = event,
+            at = date and date("%Y-%m-%d %H:%M:%S") or "", zone = GetRealZoneText and GetRealZoneText() or "",
+            combat = InCombatLockdown and InCombatLockdown() or false }
+        for store in pairs(lib.blockedStores) do
+            store.blocked = store.blocked or {}
+            if #store.blocked >= 20 then table.remove(store.blocked, 1) end
+            store.blocked[#store.blocked + 1] = e
+        end
+        if DEFAULT_CHAT_FRAME then
+            DEFAULT_CHAT_FRAME:AddMessage(("|cffff4040[Milkshakson]|r %s: %s %s (%s). %s"):format(addon,
+                PT and "o jogo bloqueou" or "the game blocked", e.func, event,
+                PT and "Avise o autor, por favor." or "Please report it to the author."))
+        end
+    end)
+    self.blockedEv = ev
+end
+lib:WatchBlocked()
 
 function lib:SupportBanner(p)
     local S = self.SUPPORT or {}

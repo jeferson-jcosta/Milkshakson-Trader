@@ -73,51 +73,23 @@ end
 ns.Side = Side
 
 ---------------------------------------------------------------------------
--- Popups
+-- Dialogs
 ---------------------------------------------------------------------------
-local function Popups()
-    if not StaticPopupDialogs then return end
-    StaticPopupDialogs.MILKSHAKSON_TRADER_NOTE = {
-        text = "%s", button1 = OKAY or "OK", button2 = CANCEL or "Cancel",
-        hasEditBox = true, maxLetters = 200, timeout = 0, whileDead = true, hideOnEscape = true,
-        OnShow = function(self, id)
-            local r = Store:Get(id)
-            local eb = self.editBox or self.EditBox
-            if eb then eb:SetText(r and r.note or ""); eb:HighlightText() end
-        end,
-        OnAccept = function(self, id)
-            local eb = self.editBox or self.EditBox
-            Store:SetNote(id, eb and eb:GetText() or "")
-        end,
-        EditBoxOnEnterPressed = function(self)
-            local p = self:GetParent()
-            Store:SetNote(p.data, self:GetText())
-            p:Hide()
-        end,
-    }
-    StaticPopupDialogs.MILKSHAKSON_TRADER_DELETE = {
-        text = "%s", button1 = YES or "Yes", button2 = NO or "No",
-        timeout = 0, whileDead = true, hideOnEscape = true,
-        OnAccept = function(_, id) Store:Delete(id) end,
-    }
-    StaticPopupDialogs.MILKSHAKSON_TRADER_CLEAR = {
-        text = "%s", button1 = YES or "Yes", button2 = NO or "No",
-        timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
-        OnAccept = function() Store:Clear(); Say(L.CLEARED) end,
-    }
-end
-
+-- Own dialogs (MilkshaksonUI:Dialog): the game's popup system is never
+-- used by an addon (taint: Esc then fails and the game blames the addon).
+local function Dialog(o) if MilkshaksonUI and MilkshaksonUI.Dialog then MilkshaksonUI:Dialog(o) end end
 local function EditNote(r)
-    if StaticPopup_Show then StaticPopup_Show("MILKSHAKSON_TRADER_NOTE", L.POPUP_NOTE:format(r.with or L.UNKNOWN), nil, r.id) end
+    local cur = Store:Get(r.id)
+    Dialog({ text = L.POPUP_NOTE:format(r.with or L.UNKNOWN), edit = cur and cur.note or "",
+        onAccept = function(text) Store:SetNote(r.id, (text or ""):sub(1, 200)) end })
 end
 local function AskDelete(r)
-    if StaticPopup_Show then
-        StaticPopup_Show("MILKSHAKSON_TRADER_DELETE",
-            L.POPUP_DELETE:format(r.with or L.UNKNOWN, date("%d/%m %H:%M", r.created or 0)), nil, r.id)
-    end
+    Dialog({ text = L.POPUP_DELETE:format(r.with or L.UNKNOWN, date("%d/%m %H:%M", r.created or 0)),
+        accept = YES or "Yes", cancel = NO or "No", onAccept = function() Store:Delete(r.id) end })
 end
 function ns:AskClear()
-    if StaticPopup_Show then StaticPopup_Show("MILKSHAKSON_TRADER_CLEAR", L.POPUP_CLEAR) end
+    Dialog({ text = L.POPUP_CLEAR, accept = YES or "Yes", cancel = NO or "No",
+        onAccept = function() Store:Clear(); Say(L.CLEARED) end })
 end
 
 local function RowMenu(owner, r)
@@ -484,7 +456,6 @@ ev:SetScript("OnEvent", function(self, event, ...)
         ns.Flip:Init(settings)
         ns:ApplyLocale(settings.locale)
         Build()
-        Popups()
         HookTooltip()
         Store:OnChange(function() Refresh() end)
         for _, e in ipairs(ns.Capture.EVENTS) do pcall(self.RegisterEvent, self, e) end
