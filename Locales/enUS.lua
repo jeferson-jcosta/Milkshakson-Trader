@@ -46,6 +46,10 @@ L.PROBE_AH_SAVED = "Saved in MilkshaksonTraderDB.lastProbe (written to disk on /
 -- Auction House flips
 L.AH_NAME        = "Auction House"
 L.AH_TITLE       = "Trader - buy & resell"
+L.AH_BETA        = "beta"
+L.AH_RISK_TITLE  = "Use at your own risk"
+L.AH_RISK        = "Milkshakson - Trader is still being tested. Prices, profits and suggestions can be wrong, and the market changes all the time: check every purchase before you confirm it. Every purchase and every sale is your decision and your responsibility; the addon never buys or sells on its own and guarantees no profit."
+L.AH_RISK_OK     = "I understand"
 L.AH_SCAN        = "Full scan"
 L.AH_SCAN_IN     = "Full scan in %d min"
 L.AH_WATCH       = "Search my list"

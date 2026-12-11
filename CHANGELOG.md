@@ -1,5 +1,9 @@
 # Changelog - Milkshakson - Trader
 
+## Unreleased
+- **"Use at your own risk" notice:** the first time the buy & resell panel opens, a card says the addon is still being tested and that every purchase and sale is your decision. Click "I understand" to close it; the orange "beta" tag next to the title shows it again.
+- **Fix:** the buttons under an item on the Post tab no longer spill out of the row (Portuguese labels); they share the row's width when there are too many.
+
 ## 0.2.0
 
 - **Translation packs:** a separate addon (for example "Milkshakson-Translations") can add a new language without changing this one; the language picker in the options lists it (shared MilkshaksonUI v15, see README).

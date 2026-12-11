@@ -2,6 +2,8 @@
 
 Keeps a history of your **trades with other players**: what you gave, what you received (items and money), with whom, where and when. One history for the whole account, all characters together.
 
+> ⚠️ **Beta — use at your own risk.** The Auction House part is still being tested: prices, profits and suggestions can be wrong. Every purchase and sale is your decision; the addon never buys or sells on its own and guarantees no profit. The buy & resell panel shows this notice the first time it opens (the orange "beta" tag next to its title shows it again).
+
 ## ⚙️ How it works
 
 Trade normally. When the game says **Trade complete**, the trade is saved (cancelled trades are not). A summary is printed in the chat.

@@ -2434,6 +2434,7 @@ function F:ActionLine(row, i)
         local fs = b.GetFontString and b:GetFontString()
         local w = fs and tonumber(fs:GetStringWidth()) or 0
         b:SetWidth(math.max(70, math.floor(w + 22)))
+        b.natW = b:GetWidth()
         b:SetScript("OnClick", function()
             local e = rowEntry[i]
             if e then GameTooltip:Hide(); d.click(e.itemID) end
@@ -2479,6 +2480,14 @@ function F:RowActions(row, e)
             on[k] = true
             list[#list + 1] = a[k]
         end
+    end
+    -- too many for the row (Post tab in ptBR overflowed, 2026-12-11): equal widths that fit
+    local need, room = 5 * (#list - 1), tonumber(a:GetWidth()) or 0
+    for _, b in ipairs(list) do need = need + (rawget(b, "natW") or tonumber(b:GetWidth()) or 0) end
+    local fit = room > 0 and need > room and math.floor((room - 5 * (#list - 1)) / #list) or nil
+    for _, b in ipairs(list) do
+        local nw = rawget(b, "natW")
+        if fit then b:SetWidth(fit) elseif nw then b:SetWidth(nw) end
     end
     -- aligned to the right, same order left to right
     local prev
@@ -3293,6 +3302,59 @@ local function BuildPanel()
     panel:EnableMouseWheel(true)
     panel:SetScript("OnMouseWheel", function(_, d) offset = offset - d; F:Render() end)
     panel:SetScript("OnShow", function() F:Render() end)
+    F:BuildRisk(title)
+end
+
+-- "Beta, at your own risk" (user 2026-12-11): a card over the panel until the
+-- player clicks "I understand" (settings.riskOK), and a "beta" tag next to the
+-- title that shows it again.
+function F:BuildRisk(title)
+    local tag = CreateFrame("Button", "MilkshaksonTraderAHBeta", panel)
+    tag:SetSize(40, 16)
+    tag:SetPoint("LEFT", title, "RIGHT", 8, 0)
+    tag.text = tag:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    tag.text:SetPoint("CENTER")
+    tag.text:SetText("|cffff9933" .. L.AH_BETA .. "|r")
+    tag:SetScript("OnClick", function() F:ShowRisk(true) end)
+    tag:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(L.AH_RISK_TITLE, 1, 0.6, 0.2)
+        GameTooltip:AddLine(L.AH_RISK, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    tag:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local card = CreateFrame("Frame", "MilkshaksonTraderAHRisk", panel)
+    card:SetPoint("TOPLEFT", 4, -28)
+    card:SetPoint("BOTTOMRIGHT", -4, 4)
+    card:SetFrameLevel(panel:GetFrameLevel() + 50)
+    card:EnableMouse(true)   -- the panel's buttons wait until the player has read it
+    local bg = card:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.02, 0.02, 0.03, 0.96)
+    local icon = card:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(48, 48)
+    icon:SetPoint("TOP", 0, -60)
+    icon:SetTexture("Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew")
+    local head = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    head:SetPoint("TOP", icon, "BOTTOM", 0, -14)
+    head:SetText(L.AH_RISK_TITLE)
+    head:SetTextColor(1, 0.6, 0.2)
+    local body = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    body:SetPoint("TOP", head, "BOTTOM", 0, -16)
+    body:SetWidth(PW - 80)
+    body:SetJustifyH("LEFT")
+    body:SetText(L.AH_RISK)
+    local ok = CreateFrame("Button", "MilkshaksonTraderAHRiskOK", card, "UIPanelButtonTemplate")
+    ok:SetSize(180, 26)
+    ok:SetPoint("TOP", body, "BOTTOM", 0, -24)
+    ok:SetText(L.AH_RISK_OK)
+    ok:SetScript("OnClick", function() settings.riskOK = true; card:Hide() end)
+    panel.risk, panel.beta = card, tag
+    F:ShowRisk(not settings.riskOK)
+end
+
+function F:ShowRisk(on)
+    if panel and panel.risk then panel.risk:SetShown(on and true or false) end
 end
 
 function F:Panel() return panel end

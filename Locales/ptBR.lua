@@ -45,6 +45,10 @@ L.PROBE_AH_SAVED = "Salvo em MilkshaksonTraderDB.lastProbe (gravado no disco no 
 -- Auction House flips
 L.AH_NAME        = "Casa de Leilões"
 L.AH_TITLE       = "Trader - comprar e revender"
+L.AH_BETA        = "beta"
+L.AH_RISK_TITLE  = "Use por sua conta e risco"
+L.AH_RISK        = "O Milkshakson - Trader ainda está em testes. Preços, lucros e sugestões podem estar errados, e o mercado muda o tempo todo: confira cada compra antes de confirmar. Toda compra e toda venda é decisão e responsabilidade sua; o addon nunca compra nem vende sozinho e não garante lucro."
+L.AH_RISK_OK     = "Entendi"
 L.AH_SCAN        = "Scan completo"
 L.AH_SCAN_IN     = "Completo em %d min"
 L.AH_WATCH       = "Buscar minha lista"
