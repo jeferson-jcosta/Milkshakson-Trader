@@ -4,7 +4,7 @@
 ## Notes: History of your trades with other players: what you gave, what you received, with whom, where and when.
 ## Notes-ptBR: Histórico das suas trocas com outros jogadores: o que você deu, o que recebeu, com quem, onde e quando.
 ## Author: JJC
-## Version: 0.2.0
+## Version: 0.2.1
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## OptionalDeps: Milkshakson-Translations
 ## SavedVariables: MilkshaksonTraderDB
