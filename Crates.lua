@@ -44,7 +44,7 @@ local REAGENT_BAG = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
 ---------------------------------------------------------------------------
 -- Names: plural (crate) and singular (item) made the same
 ---------------------------------------------------------------------------
-local PT = { { "ões$", "ão" }, { "ães$", "ão" }, { "ãos$", "ão" }, { "éis$", "el" }, { "eis$", "el" }, { "ais$", "al" },
+local PT = { { "ízes$", "iz" }, { "ões$", "ão" }, { "ães$", "ão" }, { "ãos$", "ão" }, { "éis$", "el" }, { "eis$", "el" }, { "ais$", "al" },
     { "óis$", "ol" }, { "uis$", "ul" }, { "zes$", "z" }, { "res$", "r" }, { "ns$", "m" }, { "s$", "" } }
 local EN = { { "ies$", "y" }, { "ches$", "ch" }, { "shes$", "sh" }, { "xes$", "x" }, { "sses$", "ss" }, { "s$", "" } }
 
@@ -70,6 +70,15 @@ function C.Canon(name)
     s = s:gsub("[\195][\160-\165]", "a"):gsub("[\195][\168-\171]", "e"):gsub("[\195][\172-\175]", "i")
         :gsub("[\195][\178-\182]", "o"):gsub("[\195][\185-\188]", "u"):gsub("\195\167", "c")
     return s
+end
+
+-- the bundle's name in the singular, as the item is named ("Barras de Aço" ->
+-- "Barra de Aço"), case and hyphens kept: what the Auction House search gets
+function C.Singular(name)
+    if type(name) ~= "string" then return name end
+    local loc = GetLocale and GetLocale() or "enUS"
+    local rules = (loc == "ptBR" or loc == "ptPT") and PT or EN
+    return (name:gsub("[^%s%-]+", function(w) return Word(w, rules) end))
 end
 
 local function Clean(s)
@@ -292,7 +301,7 @@ function C:UpdatePrices()
     for _, c in ipairs(C:Crates()) do
         for _, b in ipairs(c.bundles) do
             wanted[b.canon] = true
-            local w = SearchWord(b.name)
+            local w = (b.id and ItemName(b.id)) or C.Singular(b.name)   -- the whole name, singular
             if not words[w] then words[w] = true; queue[#queue + 1] = w end
         end
     end
@@ -310,7 +319,7 @@ function C:SearchAH(b)
     local bar = ahf.SearchBar
     local box = bar and bar.SearchBox
     if not (box and box.SetText) then return end
-    box:SetText((b.id and ItemName(b.id)) or SearchWord(b.name))
+    box:SetText((b.id and ItemName(b.id)) or C.Singular(b.name))
     if bar.StartSearch then pcall(bar.StartSearch, bar) end
 end
 
