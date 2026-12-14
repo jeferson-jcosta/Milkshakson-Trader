@@ -34,7 +34,9 @@ Mouse over a waylaid crate: for each bundle it accepts, how many you already hav
 
 | Command | |
 | --- | --- |
-| `/tr` (also `/mtr`, `/trader`, `/mtrader`) | Show / hide |
+| `/tr` (also `/mtr`, `/trader`, `/mtrader`) | The Trader window on its home tab (Options) |
+| `/tr history` | Trades tab |
+| `/tr ah` | Auctions tab (buy & resell) |
 | `/tr config` | Options |
 | `/tr export` | CSV export window |
 | `/tr crates` | Waylaid crates: what each crate accepts, what you have, cheapest bundle |

@@ -14,6 +14,10 @@ function ns:BuildOptions(db)
     UI:Note(p, L.CFG_THEME)
     UI:Radio(p, { { "auto", L.CFG_THEME_AUTO }, { "alliance", L.CFG_THEME_ALLIANCE }, { "horde", L.CFG_THEME_HORDE } },
         function() return db.theme or "auto" end, function(v) db.theme = v; ns.Theme:Apply() end)
+    -- the tab /tr and the minimap icon open on
+    UI:Note(p, L.CFG_HOME)
+    UI:Radio(p, { { "history", L.HUB_TAB_HISTORY }, { "ah", L.HUB_TAB_AH }, { "crates", L.HUB_TAB_CRATES } },
+        function() return db.homeTab or "history" end, function(v) db.homeTab = v end)
 
     UI:Section(p, L.CFG_PROFILE)
     UI:Note(p, L.CFG_PROFILE_NOTE)
@@ -26,7 +30,7 @@ function ns:BuildOptions(db)
     UI:Slider(p, L.CFG_MAX, 500, 20000, 500, "%d", function() return db.maxRecords end,
         function(v) db.maxRecords = v; ns.Store:Prune(); R() end, L.CFG_MAX_TIP)
     UI:Buttons(p, {
-        { L.CFG_OPEN, function() ns:Toggle(true) end },
+        { L.CFG_OPEN, function() ns.Hub:Open("history") end },
         { L.CFG_EXPORT, function() ns:ShowExport() end },
         { L.CFG_CLEAR, function() ns:AskClear() end },
     })
@@ -50,7 +54,7 @@ function ns:BuildOptions(db)
         function() return math.floor((db.ahBulkUnit or 0) / 100) end,
         function(v) db.ahBulkUnit = v * 100; ns.Flip:Reevaluate() end, L.CFG_AH_BULK_TIP)
     UI:Buttons(p, {
-        { L.CFG_AH_OPEN, function() ns.Flip:Toggle(true) end },
+        { L.CFG_AH_OPEN, function() ns.Hub:Open("ah") end },
         { L.CFG_AH_LIST, function() ns.Flip:ToggleWatchFrame(true) end },
         { L.CFG_AH_PROBE, function() ns:ProbeAH("") end },
     })

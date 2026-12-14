@@ -2843,7 +2843,9 @@ Anchor = function()
     if not panel then return end
     HookDocked()
     panel:ClearAllPoints()
-    if AuctionHouseFrame then
+    -- docked to the AH only while it is open; otherwise a window of its own (the
+    -- "Auctions" tab of the Trader window, Hub.lua), where the Trader window is
+    if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
         panel:SetParent(AuctionHouseFrame)
         local pos = settings.ahPanelPos   -- moved by the player: kept beside the AH where he left it
         if pos then
@@ -2853,7 +2855,10 @@ Anchor = function()
         end
     else
         panel:SetParent(UIParent)
-        panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        panel:SetFrameStrata("MEDIUM")
+        local at = ns.Hub and ns.Hub.At and ns.Hub:At()
+        if at then panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2])
+        else panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
     end
 end
 
@@ -3304,8 +3309,8 @@ local function BuildPanel()
     panel:SetScript("OnMouseWheel", function(_, d) offset = offset - d; F:Render() end)
     panel:SetScript("OnShow", function() F:Render() end)
     F:BuildRisk(title)
-    -- main tabs under the panel: "Buy & resell" (this) / "Waylaid crates" (Crates.lua)
-    if ns.Crates and ns.Crates.Attach then ns.Crates:Attach(panel) end
+    -- the Trader window's tabs under it and its header band (Hub.lua)
+    if ns.Hub then ns.Hub:Section(panel, "ah", title) end
 end
 
 -- "Beta, at your own risk" (user 2026-12-11): a card over the panel until the
@@ -3382,7 +3387,9 @@ function F:OnEvent(event, ...)
     if event == "AUCTION_HOUSE_SHOW" then
         -- something bought is in the bags: open on the Post tab
         if F:ToPost() > 0 then panelTab = "post"; offset = 0 end
-        if settings.ahPanel then F:Toggle(true) end
+        if settings.ahPanel then
+            if ns.Hub then ns.Hub:Open("ah") else F:Toggle(true) end   -- the Auctions tab of the Trader window
+        end
         -- other addons dock their frames on this same event: place the panel again after them
         C_Timer.After(0.3, function() if panel and panel:IsShown() then Anchor() end end)
     elseif event == "AUCTION_HOUSE_CLOSED" then

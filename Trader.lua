@@ -371,6 +371,7 @@ local function Build()
     ns.Theme:Skin(title, "title")
 
     local _, _, theme = ns:TitleBar(frame)
+    if ns.Hub then ns.Hub:Section(frame, "history", title) end   -- the Trader window's tabs + header band
     local exp = Button(frame, L.EXPORT, 80, function() ns:ShowExport() end)
     exp:SetPoint("RIGHT", theme, "LEFT", -10, 0)
     frame.exportButton = exp
@@ -564,7 +565,9 @@ SLASH_MILKSHAKSONTRADER4 = "/mtrader"
 SlashCmdList.MILKSHAKSONTRADER = function(msg)
     msg = strtrim((msg or ""):lower())
     if msg == "" or msg == "show" then
-        ns:Toggle()
+        ns.Hub:Toggle()          -- the Trader window, on its home tab
+    elseif msg == "history" or msg == "trades" then
+        ns.Hub:Open("history")
     elseif msg == "config" or msg == "options" then
         ns:OpenOptions()
     elseif msg == "export" or msg == "csv" then
@@ -576,7 +579,7 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
     elseif msg == "status" then
         ns:Status()
     elseif msg == "ah" or msg == "flip" then
-        ns.Flip:Toggle()    elseif msg:match("^watch") then
+        ns.Hub:Open("ah")    elseif msg:match("^watch") then
         local id = tonumber(msg:match("item:(%d+)") or msg:match("(%d+)"))
         if id then
             ns.Flip:WatchToggle(id)
@@ -618,5 +621,5 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
 end
 
 function MilkshaksonTrader_OnAddonCompartmentClick(_, button)
-    if button == "RightButton" then ns:OpenOptions() else ns:Toggle() end
+    if button == "RightButton" then ns:OpenOptions() else ns.Hub:Toggle() end
 end

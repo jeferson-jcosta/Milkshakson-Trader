@@ -404,3 +404,9 @@ L.CRATE_SUM_UNKNOWN = "(+ preços desconhecidos)"
 L.CRATE_VISIT_AH = "Visite a Casa de Leilões para pesquisar preços"
 L.CRATE_BAG_TIP  = "Clique: o que cada caixote aceita, o que você tem e quanto custa o resto."
 L.CFG_CRATE_BAG  = "Botão de caixote acima da mochila (quando houver caixotes)"
+
+-- As abas da janela do Trader (Hub.lua)
+L.HUB_TAB_HISTORY = "Trocas"
+L.HUB_TAB_AH      = "Leilões"
+L.HUB_TAB_CRATES  = "Caixotes"
+L.CFG_HOME        = "Aba que /tr e o ícone do minimapa abrem:"

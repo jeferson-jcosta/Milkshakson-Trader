@@ -530,6 +530,7 @@ local function Build()
     if ns.Theme then ns.Theme:Skin(t, "title") end
     if ns.TitleBar then ns:TitleBar(frame, "MilkshaksonTraderCratesClose") end
     frame.view = BuildView(frame, "MilkshaksonTraderCrates", TOP)
+    if ns.Hub then ns.Hub:Section(frame, "crates", t) end   -- the Trader window's tabs + header band
     frame:SetScript("OnShow", function() C:LearnBags(false); C:Render() end)
     frame:Hide()
 end
@@ -628,79 +629,20 @@ function C:Render()
     end
 end
 
-function C:Toggle()
+function C:Frame()
     if not frame then Build() end
-    if frame:IsShown() then frame:Hide() else frame:Show(); frame:Raise() end
+    return frame
 end
 
----------------------------------------------------------------------------
--- The Auction House panel: two main tabs under it, like the game's own
--- windows (Character / Reputation...): "Buy & resell" and "Waylaid crates".
--- The crates tab covers the panel's content with the crate list.
----------------------------------------------------------------------------
-local panelView, mainTabs
-function C:MainTab(key)
-    local s = S()
-    if s then s.ahMain = key end
-    local p = panelView and panelView.panel
-    if not p then return end
-    panelView.root:SetShown(key == "crates")
-    -- the panel's title follows the tab (Flip.lua keeps its font string in panel.titleText)
-    local tt = rawget(p, "titleText")
-    if tt then tt:SetText(key == "crates" and L.CRATE_PANEL_TITLE or L.AH_TITLE) end
-    for k, b in pairs(mainTabs or {}) do
-        local on = k == key
-        if rawget(b, "real") then
-            pcall(on and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, b)
-        else
-            if on then b:LockHighlight() else b:UnlockHighlight() end
-            b:SetAlpha(on and 1 or 0.65)
-        end
-    end
-    if key == "crates" then C:LearnBags(false); C:Render() end
+function C:Show()
+    C:Frame():Show()
+    frame:Raise()
 end
 
-function C:Attach(panel)
-    if panelView or not panel then return end
-    -- the crates view: over the panel's content (title bar stays), under the beta card
-    local root = CreateFrame("Frame", "MilkshaksonTraderAHCrates", panel)
-    root:SetPoint("TOPLEFT", 4, -28)
-    root:SetPoint("BOTTOMRIGHT", -4, 4)
-    root:SetFrameLevel(panel:GetFrameLevel() + 40)
-    root:EnableMouse(true)
-    local bg = root:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.02, 0.02, 0.03, 0.97)
-    panelView = BuildView(root, "MilkshaksonTraderAHCrates", 6)
-    panelView.panel = panel
-    root:SetScript("OnShow", function() C:Render() end)
-    root:Hide()
-    -- the two main tabs, under the panel (the game's bottom tab template when it has it)
-    mainTabs = {}
-    local function Tab(key, label, anchor)
-        local name = "MilkshaksonTraderAHMain" .. key
-        local tpl = PanelTemplates_SelectTab and C_XMLUtil and C_XMLUtil.GetTemplateInfo
-            and C_XMLUtil.GetTemplateInfo("PanelTabButtonTemplate")
-        local b = tpl and CreateFrame("Button", name, panel, "PanelTabButtonTemplate")
-        local real = b and rawget(b, "LeftActive") ~= nil
-        if not real then
-            b = b or CreateFrame("Button", name, panel, "UIPanelButtonTemplate")
-            b:SetSize(170, 24)
-        else
-            b.real = true
-        end
-        -- side by side with a small gap, the same width (they overlapped with the game's -14 offset)
-        if anchor then b:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
-        else b:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 10, real and 2 or -2) end
-        b:SetText(label)
-        if real and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 0, 180) end
-        b:SetScript("OnClick", function() C:MainTab(key) end)
-        mainTabs[key] = b
-        return b
-    end
-    local t1 = Tab("trade", L.CRATE_MAIN_TRADE)
-    Tab("crates", L.CRATE_MAIN_CRATES, t1)
-    C:MainTab((S() or {}).ahMain == "crates" and "crates" or "trade")
+-- the "Crates" tab of the Trader window (Hub.lua); closes it when it is open
+function C:Toggle()
+    if frame and frame:IsShown() then frame:Hide(); return end
+    if ns.Hub then ns.Hub:Open("crates") else C:Show() end
 end
 
 ---------------------------------------------------------------------------
