@@ -27,4 +27,5 @@ Trader.lua
 Market.lua
 Flip.lua
 Vendor.lua
+Crates.lua
 Options.lua

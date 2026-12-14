@@ -365,3 +365,8 @@ L.AH_KEEP_RESELL_DONE = "%s: back to the items you are selling."
 L.AH_KEEP_LINE   = "Kept since %s - %d in your bags"
 L.AH_KEEP_LINE_BOUGHT = "Bought %d for %s - kept since %s - %d in your bags"
 L.AH_KEEP_EMPTY  = "Items you keep to use (recipes, cloth for first aid...) are never offered for sale. Add them with \"I'll use it\" on a bought item, or Shift+click an item in your bags while this tab is open."
+
+-- Waylaid crates (Crates.lua)
+L.CFG_CRATE_DBG   = "Waylaid crates (diagnostic)"
+L.CRATE_DBG_TITLE = "Waylaid crates - what the game shows (Ctrl+A, Ctrl+C)"
+L.CRATE_DBG_NONE  = "No crate found in your bags (an item whose tooltip lists bundles to fill)."

@@ -177,13 +177,20 @@ function ns:ShowExport()
         exportFrame = f
         ns.Theme:Skin(f, "tree")
     end
-    exportFrame.title:SetText(L.EXPORT_TITLE)
-    local text = Store:ExportCSV(Store:List(search and search:GetText() or "", not settings.historyAll))
+    exportFrame.title:SetText(ns.copyTitle or L.EXPORT_TITLE)
+    local text = ns.copyText or Store:ExportCSV(Store:List(search and search:GetText() or "", not settings.historyAll))
+    ns.copyTitle, ns.copyText = nil, nil
     exportFrame.edit:SetText(text)
     exportFrame:Show()
     exportFrame.edit:SetFocus()
     exportFrame.edit:HighlightText()
     return text
+end
+
+-- the same window with any text to copy (diagnostics)
+function ns:ShowText(title, text)
+    ns.copyTitle, ns.copyText = title, text
+    return ns:ShowExport()
 end
 
 ---------------------------------------------------------------------------
@@ -577,6 +584,8 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
         ns:ProbeAH(msg:sub(9))
     elseif msg == "probe" then
         ns:Probe()
+    elseif msg == "debug crates" or msg == "crates" then
+        ns.Crates:ShowDebug()
     elseif msg:match("^lang") then
         local arg = strtrim(msg:sub(5))
         local available = table.concat(ns:AvailableLocales(), ", ")

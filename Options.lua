@@ -66,6 +66,7 @@ function ns:BuildOptions(db)
     UI:Buttons(p, {
         { L.CFG_STATUS, function() ns:Status() end },
         { L.CFG_PROBE, function() ns:Probe() end },
+        { L.CFG_CRATE_DBG, function() ns.Crates:ShowDebug() end },
         { L.CFG_RESET, function() ns:ResetPosition() end },
     })
 

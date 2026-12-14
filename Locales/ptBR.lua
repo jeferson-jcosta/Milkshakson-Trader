@@ -364,3 +364,8 @@ L.AH_KEEP_RESELL_DONE = "%s: voltou para os itens à venda."
 L.AH_KEEP_LINE   = "Guardado desde %s - %d na bolsa"
 L.AH_KEEP_LINE_BOUGHT = "Comprou %d por %s - guardado desde %s - %d na bolsa"
 L.AH_KEEP_EMPTY  = "Itens que você guarda para usar (receitas, tecido para primeiros socorros...) nunca são oferecidos para venda. Adicione com \"Vou usar\" num item comprado, ou Shift+clique num item da bolsa com esta aba aberta."
+
+-- Caixotes extraviados (Crates.lua)
+L.CFG_CRATE_DBG   = "Caixotes extraviados (diagnóstico)"
+L.CRATE_DBG_TITLE = "Caixotes extraviados - o que o jogo mostra (Ctrl+A, Ctrl+C)"
+L.CRATE_DBG_NONE  = "Nenhum caixote nas bolsas (item cujo tooltip lista pacotes para preencher)."
