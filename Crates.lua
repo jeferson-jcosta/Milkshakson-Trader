@@ -1,15 +1,24 @@
 -- Waylaid crates (Merchant's Favor): what each crate in your bags accepts,
--- what you already have for it, and its price at the Auction House.
+-- what you already have for it, and what the missing part costs.
 --
--- Step 1 (this file now): a diagnostic. The game writes the accepted bundles
--- in the crate's own tooltip; before reading them we need the exact lines the
--- Forever client gives (how the amount is written, filled lines, colours).
--- /tr debug crates (Options > Tools) copies the tooltip of every crate-like
--- item in the bags, and keeps it in MilkshaksonTraderDB.crateDebug.
+-- The game writes the accepted bundles in the crate's own tooltip (a "Use:"
+-- line: "Fill the crate with any bundle of the following list:" then one
+-- "- 8 Runecloth Bolts" per line). The names there are PLURAL and carry no
+-- item ID, so a bundle is tied to an item by its name made singular with the
+-- same rules on both sides (Canon), against names the game gives us: items
+-- in your bags / bank, and Auction House browse results. Nothing hardcoded.
+--   * mouse over a crate: per bundle "you have x/y" and the cost of what is missing;
+--   * window "Waylaid crates" (/tr crates, Trader window, Options): every
+--     bundle of the crates in your bags, the cheapest to complete first, with
+--     "Search AH" (the game's own search; you buy there yourself) and, with the
+--     Auction House open, "Update prices" (one browse per bundle).
+-- /tr debug crates copies the raw tooltip lines (MilkshaksonTraderDB.crateDebug).
 local _, ns = ...
 local L = ns.L
 local C = {}
 ns.Crates = C
+
+local W, H, TOP, ROW = 420, 460, 34, 22
 
 local function Call(f, ...)
     if type(f) ~= "function" then return nil end
@@ -18,18 +27,476 @@ local function Call(f, ...)
     if r[1] then return (unpack or table.unpack)(r, 2, r.n) end
 end
 
+-- the saved settings (nil until the addon has loaded them)
+local function S()
+    local St = ns.Store
+    if not (St and St.DB and St:DB()) then return nil end
+    return St:Settings()
+end
+local function Money(c) return (ns.Money and ns.Money(c)) or (GetCoinTextureString and GetCoinTextureString(c)) or tostring(c) end
+local function issecret(v) local f = issecretvalue return f ~= nil and f(v) or false end
+
 local function BagLast()
     return (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + ((NUM_REAGENTBAG_SLOTS or 0) > 0 and 1 or 0)
 end
+local REAGENT_BAG = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
 
--- the tooltip lines of a bag slot, as the game gives them (left | right)
+---------------------------------------------------------------------------
+-- Names: plural (crate) and singular (item) made the same
+---------------------------------------------------------------------------
+local PT = { { "ões$", "ão" }, { "ães$", "ão" }, { "ãos$", "ão" }, { "éis$", "el" }, { "eis$", "el" }, { "ais$", "al" },
+    { "óis$", "ol" }, { "uis$", "ul" }, { "zes$", "z" }, { "res$", "r" }, { "ns$", "m" }, { "s$", "" } }
+local EN = { { "ies$", "y" }, { "ches$", "ch" }, { "shes$", "sh" }, { "xes$", "x" }, { "sses$", "ss" }, { "s$", "" } }
+
+local function Word(w, rules)
+    if #w <= 3 then return w end
+    for _, r in ipairs(rules) do
+        local out, n = w:gsub(r[1], r[2])
+        if n > 0 then return out end
+    end
+    return w
+end
+
+-- "Raízes-da-vida" / "Raiz-da-vida" -> "raizdavida"... both sides the same rules
+function C.Canon(name)
+    if type(name) ~= "string" then return nil end
+    local loc = GetLocale and GetLocale() or "enUS"
+    local rules = (loc == "ptBR" or loc == "ptPT") and PT or EN
+    local out = {}
+    -- A-Z only: the C lower() may change the UTF-8 bytes of accents
+    for w in name:gsub("[A-Z]", string.lower):gmatch("[^%s%-]+") do out[#out + 1] = Word(w, rules) end
+    local s = table.concat(out, "")
+    -- accents vary between the plural and the singular (Raízes / Raiz)
+    s = s:gsub("[\195][\160-\165]", "a"):gsub("[\195][\168-\171]", "e"):gsub("[\195][\172-\175]", "i")
+        :gsub("[\195][\178-\182]", "o"):gsub("[\195][\185-\188]", "u"):gsub("\195\167", "c")
+    return s
+end
+
+local function Clean(s)
+    return (tostring(s or ""):gsub("|c[nN][^:]*:", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+-- the bundles of a crate from its tooltip lines: { { qty, name, canon }, ... } or nil
+function C.Parse(lines)
+    local out
+    for _, raw in ipairs(lines or {}) do
+        local text = type(raw) == "table" and raw.leftText or raw
+        if type(text) == "string" and not issecret(text) and text:find("\n") then
+            for line in Clean(text):gmatch("[^\n]+") do
+                local qty, name = line:match("^%s*%-%s*(%d+)%s*[xX×]?%s+(.-)%s*$")
+                if qty and name ~= "" then
+                    out = out or {}
+                    out[#out + 1] = { qty = tonumber(qty), name = name, canon = C.Canon(name) }
+                end
+            end
+        end
+        if out then return out end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Known items: canon name -> itemID (bags, bank, AH), account-wide
+---------------------------------------------------------------------------
+local function Known()
+    local s = S()
+    if not s then return {} end
+    s.crateNames = s.crateNames or {}
+    return s.crateNames
+end
+
+local function Learn(id, name)
+    if not (id and name) or issecret(name) then return end
+    local k = C.Canon(name)
+    if k and k ~= "" then Known()[k] = id end
+end
+
+local function ItemName(id)
+    return Call(C_Item and C_Item.GetItemNameByID, id) or Call(GetItemInfo, id)
+end
+
+local function Slots(first, last, fn)
+    local C2 = C_Container
+    if not (C2 and C2.GetContainerNumSlots) then return end
+    for bag = first, last do
+        for slot = 1, tonumber(Call(C2.GetContainerNumSlots, bag)) or 0 do
+            local info = Call(C2.GetContainerItemInfo, bag, slot)
+            if type(info) == "table" and info.itemID then fn(bag, slot, info) end
+        end
+    end
+end
+
+local function LinkName(info)
+    local l = type(info.hyperlink) == "string" and not issecret(info.hyperlink) and info.hyperlink:match("%[(.-)%]")
+    return (l and l ~= "") and l or ItemName(info.itemID)
+end
+
+-- trade goods in the bags (and the bank while it is open) teach their names
+function C:LearnBags(bank)
+    local first, last = 0, BagLast()
+    if bank then first, last = -3, 20 end
+    Slots(first, last, function(_, _, info)
+        local _, _, _, _, _, classID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, info.itemID)
+        if classID == 7 or classID == 5 then Learn(info.itemID, LinkName(info)) end
+    end)
+end
+
+-- how many you have: bags, bank, reagent bank, warband bank (what the game counts)
+local function Have(id)
+    local f = C_Item and C_Item.GetItemCount or GetItemCount
+    return tonumber(Call(f, id, true, false, true, true)) or 0
+end
+
+-- usual unit price: our AH browse > Trader's AH prices > Auctionator
+local function Price(id)
+    local s = S() or {}
+    local seen = s.crateSeen and s.crateSeen[id]
+    if seen and seen.p and seen.p > 0 then return seen.p, "ah" end
+    local ap = s.ahPrice and s.ahPrice[id]
+    if type(ap) == "table" and ap.p and ap.p > 0 then return ap.p, "ah" end
+    local m = ns.Market and ns.Market.Mean and ns.Market:Mean(id)
+    if m and m > 0 then return m, "auctionator" end
+end
+C.Price = Price
+
+-- a bundle with what the game says now: id, have, missing, cost
+function C:Fill(b)
+    b.id = Known()[b.canon]
+    b.have = b.id and Have(b.id) or 0
+    b.missing = math.max(0, b.qty - b.have)
+    local p = b.id and Price(b.id)
+    b.unit = p
+    b.cost = (b.missing == 0) and 0 or (p and b.missing * p) or nil
+    return b
+end
+
+-- the crates in the bags: { { id, name, count, bundles = {...} } }
+function C:Crates()
+    local list, seen = {}, {}
+    if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return list end
+    Slots(0, BagLast(), function(bag, slot, info)
+        local id = info.itemID
+        if seen[id] then seen[id].count = seen[id].count + (info.stackCount or 1); return end
+        local _, _, _, _, _, classID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, id)
+        if classID ~= 0 then return end            -- crates are consumables (class 0/8 in game)
+        local data = Call(C_TooltipInfo.GetBagItem, bag, slot)
+        local bundles = C.Parse(type(data) == "table" and data.lines or nil)
+        if bundles then
+            local e = { id = id, name = LinkName(info) or ("#" .. id), count = info.stackCount or 1, bundles = bundles,
+                icon = info.iconFileID, quality = info.quality }
+            for _, b in ipairs(bundles) do C:Fill(b) end
+            -- the cheapest to complete first (done = 0), unknown price last
+            table.sort(bundles, function(a, b2)
+                local ac, bc = a.cost or math.huge, b2.cost or math.huge
+                if ac ~= bc then return ac < bc end
+                return a.name < b2.name
+            end)
+            seen[id] = e
+            list[#list + 1] = e
+        end
+    end)
+    table.sort(list, function(a, b) return a.name < b.name end)
+    return list
+end
+
+---------------------------------------------------------------------------
+-- Tooltip of a crate: "you have x/y" per bundle (lines only, never Show)
+---------------------------------------------------------------------------
+local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t "
+local function BundleLine(b)
+    if b.missing == 0 then
+        return CHECK .. ("|cff40ff40%d/%d %s|r"):format(math.min(b.have, b.qty), b.qty, b.name), ""
+    end
+    local left = ("|cffffffff%d/%d|r %s"):format(b.have, b.qty, b.name)
+    if not b.id then return left, "|cff909090" .. L.CRATE_UNKNOWN .. "|r" end
+    if b.cost then return left, L.CRATE_MISSING_COST:format(b.missing, Money(b.cost)) end
+    return left, L.CRATE_MISSING:format(b.missing)
+end
+C.BundleLine = BundleLine
+
+function C.OnTooltip(tt, data)
+    local s = S()
+    if not (s and s.crateTip ~= false and tt and tt.AddLine and type(data) == "table") then return end
+    if tt.IsForbidden and tt:IsForbidden() then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    local bundles = C.Parse(data.lines)
+    if not bundles then return end
+    for _, b in ipairs(bundles) do C:Fill(b) end
+    table.sort(bundles, function(a, b2) return (a.cost or math.huge) < (b2.cost or math.huge) end)
+    tt:AddLine(" ")
+    tt:AddLine(L.CRATE_TIP_HEAD, 0.2, 1, 0.6)
+    for i, b in ipairs(bundles) do
+        local left, right = BundleLine(b)
+        if i == 1 and b.cost and b.missing > 0 then left = left .. " |cffffd100" .. L.CRATE_CHEAPEST .. "|r" end
+        if tt.AddDoubleLine then tt:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1) else tt:AddLine(left .. "  " .. right) end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Auction House: one browse per bundle; results teach names and prices
+---------------------------------------------------------------------------
+-- the word to search for: the longest one that is not a plural ("Mithril", "Runatrama")
+local function SearchWord(name)
+    local best, alt, altLen = nil, nil, 0
+    for w in name:gmatch("[^%s%-]+") do
+        if #w >= 4 then
+            if not w:find("s$") then
+                if not best or #w > #best then best = w end
+            elseif #w > altLen then alt, altLen = (w:gsub("s$", "")), #w end
+        end
+    end
+    return best or alt or name
+end
+C.SearchWord = SearchWord
+
+local queue, wanted = nil, {}
+local function AHOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
+
+local function ReadBrowse()
+    local res = Call(C_AuctionHouse and C_AuctionHouse.GetBrowseResults)
+    if type(res) ~= "table" then return end
+    local s = S()
+    if not s then return end
+    s.crateSeen = s.crateSeen or {}
+    for _, r in ipairs(res) do
+        local id = type(r.itemKey) == "table" and r.itemKey.itemID
+        local key = id and Call(C_AuctionHouse.GetItemKeyInfo, r.itemKey)   -- the AH's own name (item maybe not cached yet)
+        local name = id and (ItemName(id) or (type(key) == "table" and key.itemName) or nil)
+        local k = name and C.Canon(name)
+        if k and wanted[k] then
+            Known()[k] = id
+            if r.minPrice and r.minPrice > 0 then s.crateSeen[id] = { p = r.minPrice, t = time() } end
+        end
+    end
+end
+
+local function NextQuery()
+    if not queue then return end
+    local q = table.remove(queue, 1)
+    if not q or not AHOpen() then
+        queue = nil
+        C:Render()
+        if ns.Say then ns.Say(L.CRATE_PRICES_DONE) end
+        return
+    end
+    local sorts = {}
+    if Enum and Enum.AuctionHouseSortOrder then sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } end
+    Call(C_AuctionHouse.SendBrowseQuery, { searchString = q, sorts = sorts, filters = {}, itemClassFilters = {} })
+    C_Timer.After(2, NextQuery)        -- the AH throttles queries: one every 2 s
+end
+
+function C:UpdatePrices()
+    if not AHOpen() then if ns.Say then ns.Say(L.CRATE_NEED_AH) end; return end
+    if queue then return end
+    queue, wanted = {}, {}
+    local words = {}
+    for _, c in ipairs(C:Crates()) do
+        for _, b in ipairs(c.bundles) do
+            wanted[b.canon] = true
+            local w = SearchWord(b.name)
+            if not words[w] then words[w] = true; queue[#queue + 1] = w end
+        end
+    end
+    C:Render()
+    NextQuery()
+end
+
+-- the game's own Buy tab searched for this bundle (you buy there yourself)
+function C:SearchAH(b)
+    if not AHOpen() then if ns.Say then ns.Say(L.CRATE_NEED_AH) end; return end
+    local ahf = AuctionHouseFrame
+    if ahf.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+        pcall(ahf.SetDisplayMode, ahf, AuctionHouseFrameDisplayMode.Buy)
+    end
+    local bar = ahf.SearchBar
+    local box = bar and bar.SearchBox
+    if not (box and box.SetText) then return end
+    box:SetText((b.id and ItemName(b.id)) or SearchWord(b.name))
+    if bar.StartSearch then pcall(bar.StartSearch, bar) end
+end
+
+---------------------------------------------------------------------------
+-- Window
+---------------------------------------------------------------------------
+local frame, content, rows = nil, nil, {}
+
+local function GetRow(i)
+    if rows[i] then return rows[i] end
+    local row = CreateFrame("Frame", nil, content)
+    row:SetHeight(ROW)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(18, 18)
+    row.icon:SetPoint("LEFT", 4, 0)
+    row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.btn:SetSize(80, 20)
+    row.btn:SetPoint("RIGHT", -2, 0)
+    row.btn:SetScript("OnClick", function(self) if self.b then C:SearchAH(self.b) end end)
+    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.right:SetPoint("RIGHT", row.btn, "LEFT", -6, 0)
+    row.right:SetJustifyH("RIGHT")
+    row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.text:SetPoint("LEFT", 8, 0)
+    row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+    row.text:SetJustifyH("LEFT")
+    row.text:SetWordWrap(false)
+    rows[i] = row
+    return row
+end
+
+local function Build()
+    frame = CreateFrame("Frame", "MilkshaksonTraderCrates", UIParent, "BackdropTemplate")
+    frame:SetSize(W, H)
+    frame:SetPoint("CENTER", 220, 0)
+    frame:SetFrameStrata("DIALOG")
+    frame:SetToplevel(true)
+    frame:SetClampedToScreen(true)
+    if frame.SetBackdrop then
+        frame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+        frame:SetBackdropColor(0, 0, 0, 0.92)
+    end
+    if ns.Theme then ns.Theme:Skin(frame, "window", 200) end
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", frame.StartMoving)
+    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    if MilkshaksonUI and MilkshaksonUI.Fit then MilkshaksonUI:Fit(frame) end
+    tinsert(UISpecialFrames, "MilkshaksonTraderCrates")
+    local t = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    t:SetPoint("TOPLEFT", 12, -10)
+    frame.title = t
+    if ns.Theme then ns.Theme:Skin(t, "title") end
+    if ns.TitleBar then ns:TitleBar(frame, "MilkshaksonTraderCratesClose") end
+    frame.note = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    frame.note:SetPoint("TOPLEFT", 12, -TOP)
+    frame.note:SetPoint("RIGHT", -12, 0)
+    frame.note:SetJustifyH("LEFT")
+    frame.note:SetWordWrap(true)
+    local scroll = CreateFrame("ScrollFrame", nil, frame)
+    scroll:SetPoint("TOPLEFT", 6, -(TOP + 34))
+    scroll:SetPoint("BOTTOMRIGHT", -6, 40)
+    scroll:EnableMouseWheel(true)
+    content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(W - 12, 1)
+    scroll:SetScrollChild(content)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, content:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.min(math.max(self:GetVerticalScroll() - delta * ROW * 2, 0), max))
+    end)
+    frame.prices = CreateFrame("Button", "MilkshaksonTraderCratesPrices", frame, "UIPanelButtonTemplate")
+    frame.prices:SetSize(180, 24)
+    frame.prices:SetPoint("BOTTOMLEFT", 10, 10)
+    frame.prices:SetScript("OnClick", function() C:UpdatePrices() end)
+    frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    frame.status:SetPoint("LEFT", frame.prices, "RIGHT", 8, 0)
+    frame.status:SetPoint("RIGHT", -10, 0)
+    frame.status:SetJustifyH("LEFT")
+    frame:SetScript("OnShow", function() C:LearnBags(false); C:Render() end)
+    frame:Hide()
+end
+
+function C:Render()
+    if not (frame and frame:IsShown()) then return end
+    frame.title:SetText(L.CRATE_TITLE)
+    frame.note:SetText(L.CRATE_NOTE)
+    frame.prices:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES)
+    frame.prices:SetEnabled(AHOpen() and not queue or false)
+    frame.status:SetText(AHOpen() and "" or L.CRATE_NEED_AH)
+    local i, y = 0, 0
+    local crates = C:Crates()
+    for _, c in ipairs(crates) do
+        i = i + 1
+        local row = GetRow(i)
+        row.icon:SetTexture(c.icon); row.icon:Show()
+        row.text:ClearAllPoints()
+        row.text:SetPoint("LEFT", 26, 0)
+        row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+        row.text:SetText("|cffffd100" .. c.name .. "|r" .. (c.count > 1 and (" x" .. c.count) or ""))
+        row.right:SetText("")
+        row.btn:Hide(); row.btn.b = nil
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y); row:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
+        row:Show()
+        y = y + ROW + 2
+        for k, b in ipairs(c.bundles) do
+            i = i + 1
+            local r = GetRow(i)
+            r.icon:Hide()
+            r.text:ClearAllPoints()
+            r.text:SetPoint("LEFT", 26, 0)
+            r.text:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+            local left, right = BundleLine(b)
+            if k == 1 and b.cost and b.missing > 0 then left = left .. " |cffffd100" .. L.CRATE_CHEAPEST .. "|r" end
+            r.text:SetText(left)
+            r.right:SetText(right)
+            r.btn:SetText(L.CRATE_SEARCH)
+            r.btn.b = b
+            r.btn:SetShown(b.missing > 0)
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y); r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
+            r:Show()
+            y = y + ROW
+        end
+        y = y + 8
+    end
+    if #crates == 0 then
+        i = i + 1
+        local r = GetRow(i)
+        r.icon:Hide(); r.btn:Hide(); r.right:SetText("")
+        r.text:SetText(L.CRATE_NONE)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0); r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
+        r:Show()
+        y = ROW
+    end
+    for j = i + 1, #rows do rows[j]:Hide(); rows[j].btn.b = nil end
+    content:SetHeight(math.max(y, 1))
+end
+
+function C:Toggle()
+    if not frame then Build() end
+    if frame:IsShown() then frame:Hide() else frame:Show(); frame:Raise() end
+end
+
+---------------------------------------------------------------------------
+-- Events: names from the bags / bank, AH results, redraw
+---------------------------------------------------------------------------
+local due = false
+local ev = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }) do
+    pcall(ev.RegisterEvent, ev, e)
+end
+ev:SetScript("OnEvent", function(_, event)
+    if not S() then return end
+    if event == "BANKFRAME_OPENED" then
+        C:LearnBags(true)
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+        if queue then ReadBrowse() end
+        return
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        queue = nil
+    end
+    if due then return end
+    due = true
+    C_Timer.After(1, function()
+        due = false
+        if event == "BAG_UPDATE_DELAYED" or event == "PLAYER_LOGIN" then C:LearnBags(false) end
+        C:Render()
+    end)
+end)
+
+---------------------------------------------------------------------------
+-- Diagnostic: the raw tooltip lines (/tr debug crates)
+---------------------------------------------------------------------------
 function C.TipLines(bag, slot)
     local TI = C_TooltipInfo
     local data = TI and TI.GetBagItem and Call(TI.GetBagItem, bag, slot)
     local out = {}
     for _, l in ipairs(type(data) == "table" and data.lines or {}) do
         local left, right = l.leftText, l.rightText
-        if issecretvalue and ((left and issecretvalue(left)) or (right and issecretvalue(right))) then
+        if (left and issecret(left)) or (right and issecret(right)) then
             out[#out + 1] = "<secret>"
         else
             out[#out + 1] = tostring(left or "") .. ((right and right ~= "") and (" | " .. tostring(right)) or "")
@@ -39,47 +506,45 @@ function C.TipLines(bag, slot)
     return out
 end
 
--- lines that look like "20 Peacebloom", "Peacebloom x20", "Peacebloom (0/20)"
 local function Bundleish(s)
-    s = (s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    s = Clean(s)
     return s:match("^%s*%d+%s*[xX×]?%s+%S") or s:match("%S%s+[xX×]%s*%d+%s*$") or s:match("%(%s*%d+%s*/%s*%d+%s*%)")
         or s:match("%d+%s*/%s*%d+") ~= nil
 end
 
--- crate-like items: several bundle-like lines in the tooltip
 function C:Debug()
-    local C2 = C_Container
     local lines, saved = {}, {}
     lines[#lines + 1] = ("C_TooltipInfo.GetBagItem: %s"):format(tostring(C_TooltipInfo and C_TooltipInfo.GetBagItem ~= nil))
-    if not (C2 and C2.GetContainerNumSlots) then lines[#lines + 1] = "no C_Container"; return lines end
     local seen = {}
-    for bag = 0, BagLast() do
-        for slot = 1, tonumber(Call(C2.GetContainerNumSlots, bag)) or 0 do
-            local info = Call(C2.GetContainerItemInfo, bag, slot)
-            local id = type(info) == "table" and info.itemID
-            if id and not seen[id] then
-                local _, _, _, _, _, classID, subClassID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, id)
-                -- weapons and armour never ("1 - 3 damage", "Durability 20 / 20" look like bundles);
-                -- every Miscellaneous item (crates are there), and anything else with 2+ bundle lines
-                local gear = classID == 2 or classID == 4
-                local tip = (not gear) and C.TipLines(bag, slot) or {}
-                local n = 0
-                for _, t in ipairs(tip) do if Bundleish(t) then n = n + 1 end end
-                -- the reagent bag too: crates can sit there (bag 5; the game's own index when it has one)
-                local reagentBag = bag == ((Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5)
-                if not gear and (n >= 2 or classID == 15 or reagentBag) then
-                    seen[id] = true
-                    lines[#lines + 1] = ("#%d %s  class=%s/%s  bag=%d slot=%d  count=%s"):format(id,
-                        tostring(info.hyperlink or "?"):gsub("|", "||"), tostring(classID), tostring(subClassID), bag, slot,
-                        tostring(info.stackCount))
-                    for i, t in ipairs(tip) do lines[#lines + 1] = ("   %d: %s"):format(i, t:gsub("|", "||")) end
-                    saved[#saved + 1] = { id = id, tip = tip }
-                end
-            end
+    Slots(0, BagLast(), function(bag, slot, info)
+        local id = info.itemID
+        if seen[id] then return end
+        local _, _, _, _, _, classID, subClassID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, id)
+        -- weapons and armour never ("1 - 3 damage", "Durability 20 / 20" look like bundles);
+        -- every Miscellaneous item, everything in the reagent bag, anything with 2+ bundle lines
+        local gear = classID == 2 or classID == 4
+        local tip = (not gear) and C.TipLines(bag, slot) or {}
+        local n = 0
+        for _, t in ipairs(tip) do if Bundleish(t) then n = n + 1 end end
+        if not gear and (n >= 2 or classID == 15 or bag == REAGENT_BAG) then
+            seen[id] = true
+            lines[#lines + 1] = ("#%d %s  class=%s/%s  bag=%d slot=%d  count=%s"):format(id,
+                (tostring(info.hyperlink or "?"):gsub("|", "||")), tostring(classID), tostring(subClassID), bag, slot,
+                tostring(info.stackCount))
+            for i, t in ipairs(tip) do lines[#lines + 1] = ("   %d: %s"):format(i, (t:gsub("|", "||"))) end
+            saved[#saved + 1] = { id = id, tip = tip }
+        end
+    end)
+    -- what the reader makes of them
+    for _, c in ipairs(C:Crates()) do
+        lines[#lines + 1] = ("crate #%d %s:"):format(c.id, c.name)
+        for _, b in ipairs(c.bundles) do
+            lines[#lines + 1] = ("   %d x %s  canon=%s  item=%s  have=%d  price=%s"):format(b.qty, b.name, b.canon,
+                tostring(b.id), b.have, tostring(b.unit))
         end
     end
     if #saved == 0 then lines[#lines + 1] = L.CRATE_DBG_NONE end
-    local db = ns.Store and ns.Store.Settings and ns.Store:Settings()
+    local db = S()
     if db then db.crateDebug = { at = date and date("%Y-%m-%d %H:%M:%S") or "", locale = GetLocale and GetLocale(), crates = saved } end
     return lines
 end

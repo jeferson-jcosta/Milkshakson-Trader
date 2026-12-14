@@ -26,6 +26,10 @@ Every tab has its own **search box** (item name or ID), and can be **sorted** (n
 
 **Profile** (Options): the same lists for the whole account, or separate lists per character (My list, Ignored, bought items, To use).
 
+## 📦 Waylaid crates
+
+Mouse over a waylaid crate: for each bundle it accepts, how many you already have (bags and banks) and what the missing part costs at the Auction House, the cheapest marked. `/tr crates` lists every crate in your bags; "Search" opens the game's Auction House search (you buy there yourself). Everything is read from the crate's own tooltip.
+
 ## ⌨️ Commands
 
 | Command | |
@@ -33,6 +37,8 @@ Every tab has its own **search box** (item name or ID), and can be **sorted** (n
 | `/tr` (also `/mtr`, `/trader`, `/mtrader`) | Show / hide |
 | `/tr config` | Options |
 | `/tr export` | CSV export window |
+| `/tr crates` | Waylaid crates: what each crate accepts, what you have, cheapest bundle |
+| `/tr debug crates` | Copies the crate tooltips as the game gives them (diagnostic) |
 | `/tr status` | How many trades are saved |
 | `/tr probe` | Checks which trade functions/events this game client has |
 | `/tr reset` | Reset the window position |

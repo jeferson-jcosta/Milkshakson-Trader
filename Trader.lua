@@ -466,7 +466,10 @@ ns.AddItemLines = AddItemLines
 local function HookTooltip()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
-            if tt == GameTooltip or tt == ItemRefTooltip then AddItemLines(tt, data and data.id) end
+            if tt == GameTooltip or tt == ItemRefTooltip then
+                AddItemLines(tt, data and data.id)
+                if ns.Crates then pcall(ns.Crates.OnTooltip, tt, data) end   -- waylaid crate: what you have for it
+            end
         end)
     elseif GameTooltip and GameTooltip.HookScript then
         GameTooltip:HookScript("OnTooltipSetItem", function(tt)
@@ -584,8 +587,10 @@ SlashCmdList.MILKSHAKSONTRADER = function(msg)
         ns:ProbeAH(msg:sub(9))
     elseif msg == "probe" then
         ns:Probe()
-    elseif msg == "debug crates" or msg == "crates" then
+    elseif msg == "debug crates" then
         ns.Crates:ShowDebug()
+    elseif msg == "crates" or msg == "caixotes" then
+        ns.Crates:Toggle()
     elseif msg:match("^lang") then
         local arg = strtrim(msg:sub(5))
         local available = table.concat(ns:AvailableLocales(), ", ")
