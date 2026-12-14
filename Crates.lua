@@ -491,6 +491,11 @@ local function BuildView(root, name, top)
     v.prices:SetPoint("BOTTOMLEFT", 10, 10)
     v.prices:SetScript("OnClick", function() C:UpdatePrices() end)
     v.status = root:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    -- outside the Auction House: no search buttons, this notice in their place
+    v.away = root:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    v.away:SetPoint("BOTTOMLEFT", 14, 14)
+    v.away:SetPoint("RIGHT", -14, 0)
+    v.away:SetJustifyH("LEFT")
     v.status:SetPoint("LEFT", v.prices, "RIGHT", 8, 0)
     v.status:SetPoint("RIGHT", -10, 0)
     v.status:SetJustifyH("LEFT")
@@ -552,8 +557,11 @@ local function Draw(v, crates)
     v.lUnit:SetText(L.CRATE_COL_UNIT)
     v.lCost:SetText(L.CRATE_COL_COST)
     v.prices:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES)
-    v.prices:SetEnabled(AHOpen() and not queue or false)
-    v.status:SetText(AHOpen() and "" or L.CRATE_NEED_AH)
+    local open = AHOpen() and true or false
+    v.prices:SetEnabled(not queue)
+    v.prices:SetShown(open)
+    v.status:SetText("")
+    v.away:SetText(open and "" or ("|TInterface\\Icons\\INV_Misc_Coin_02:16:16:0:0|t " .. L.CRATE_VISIT_AH))
     local sw = v.scroll and v.scroll:GetWidth()
     if sw and sw > 0 then v.content:SetWidth(sw) end
     local i, y = 0, 0
@@ -577,8 +585,8 @@ local function Draw(v, crates)
         row.head:SetText(c.name .. (c.count > 1 and (" |cffffffffx" .. c.count .. "|r") or ""))
         row.cbtn:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES_ONE)
         row.cbtn.crate = c.id
-        row.cbtn:SetEnabled(AHOpen() and not queue or false)
-        row.cbtn:Show()
+        row.cbtn:SetEnabled(not queue)
+        row.cbtn:SetShown(open)
         Place(row, ROW + 4)
         for k, b in ipairs(c.bundles) do
             i = i + 1
@@ -594,7 +602,7 @@ local function Draw(v, crates)
             if best then r.bg:SetColorTexture(1, 0.82, 0, 0.08) elseif k % 2 == 0 then r.bg:SetColorTexture(1, 1, 1, 0.03) end
             r.btn:SetText(L.CRATE_SEARCH)
             r.btn.b = b
-            r.btn:SetShown(not done)
+            r.btn:SetShown(open and not done)
             Place(r, ROW)
         end
         y = y + 8
