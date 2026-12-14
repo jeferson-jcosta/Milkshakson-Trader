@@ -544,7 +544,8 @@ end
 local function Build()
     frame = CreateFrame("Frame", "MilkshaksonTraderFrame", UIParent, "BackdropTemplate")
     frame:SetSize(W, H)
-    frame:SetFrameStrata("MEDIUM")
+    frame:SetFrameStrata("DIALOG")   -- above other windows while open (menus, tooltips stay above)
+    frame:SetToplevel(true)
     frame:SetClampedToScreen(true)
     if frame.SetBackdrop then
         frame:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -640,7 +641,7 @@ function ns:Toggle(show)
     if show == nil then show = not frame:IsShown() end
     -- Above the Settings window when opened from Options (it is HIGH strata).
     local onTop = SettingsPanel and SettingsPanel:IsShown()
-    frame:SetFrameStrata(onTop and "DIALOG" or "MEDIUM")
+    frame:SetFrameStrata("DIALOG")
     if show then frame:Raise() end
     if show then frame:Show(); Refresh() else frame:Hide() end
 end

@@ -1,6 +1,10 @@
 # 💰 Milkshakson - Trader
 
-Keeps a history of your **trades with other players**: what you gave, what you received (items and money), with whom, where and when. One history for the whole account, all characters together.
+> **Trade log, Auction House flipping and Waylaid Crates helper for WoW: Forever.** One window, three tabs: **Trades**, **Auctions**, **Crates**. You confirm every purchase.
+
+- **Trades:** a history of your trades with other players, Auction House sales and vendor sales: what you gave, what you received (items and gold), with whom, where and when. Filters by type and period, totals, notes, CSV export.
+- **Auctions:** buy & resell suggestions and vendor flips (items listed for less than an NPC pays) beside the Auction House.
+- **Crates:** for every Waylaid Crate in your bags, what each bundle needs, what you already have and the cheapest one to complete for Merchant's Favor.
 
 > ⚠️ **Beta — use at your own risk.** The Auction House part is still being tested: prices, profits and suggestions can be wrong. Every purchase and sale is your decision; the addon never buys or sells on its own and guarantees no profit. The buy & resell panel shows this notice the first time it opens (the orange "beta" tag next to its title shows it again).
 

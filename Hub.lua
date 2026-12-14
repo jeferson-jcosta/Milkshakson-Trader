@@ -107,7 +107,7 @@ function H:Section(f, key, title)
     Tabs(f, key)
     Mark(f, key)
     if f.HookScript then
-        f:HookScript("OnShow", function() Mark(f, key); local s = S(); if s then s.lastTab = key end end)
+        f:HookScript("OnShow", function() Mark(f, key); if f.Raise then f:Raise() end; local s = S(); if s then s.lastTab = key end end)
         f:HookScript("OnHide", function() Remember(f) end)
     end
 end

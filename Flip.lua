@@ -2855,7 +2855,7 @@ Anchor = function()
         end
     else
         panel:SetParent(UIParent)
-        panel:SetFrameStrata("MEDIUM")
+        panel:SetFrameStrata("DIALOG")   -- a window of its own: above the others
         local at = ns.Hub and ns.Hub.At and ns.Hub:At()
         if at then panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1], at[2])
         else panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
@@ -2978,6 +2978,8 @@ end
 local function BuildPanel()
     panel = CreateFrame("Frame", "MilkshaksonTraderAH", AuctionHouseFrame or UIParent, "BackdropTemplate")
     panel:SetSize(PW, PH)
+    panel:SetFrameStrata("DIALOG")   -- above other windows while open (the Trader window, Hub.lua)
+    panel:SetToplevel(true)
     if panel.SetBackdrop then
         panel:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
             edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12,

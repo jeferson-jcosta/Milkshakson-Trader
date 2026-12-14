@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: Milkshakson - Trader
 ## Category: Milkshakson
-## Notes: History of your trades with other players: what you gave, what you received, with whom, where and when.
-## Notes-ptBR: Histórico das suas trocas com outros jogadores: o que você deu, o que recebeu, com quem, onde e quando.
+## Notes: Trade log, Auction House flipping (buy & resell, vendor flips) and Waylaid Crates helper for Merchant's Favor: what each crate needs, what you have, the cheapest bundle.
+## Notes-ptBR: Histórico de trocas, revenda na Casa de Leilões (e no vendedor) e ajudante dos Caixotes Extraviados (Moeda Mercantil): o que cada caixote pede, o que você tem, o pacote mais barato.
 ## Author: JJC
-## Version: 0.2.1
+## Version: 0.3.0
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## OptionalDeps: Milkshakson-Translations
 ## SavedVariables: MilkshaksonTraderDB
