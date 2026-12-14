@@ -295,13 +295,14 @@ local function NextQuery()
     C_Timer.After(2, NextQuery)        -- the AH throttles queries: one every 2 s
 end
 
-function C:UpdatePrices()
+-- crateID: only that crate's bundles (its own "Search prices" button); nil = every crate
+function C:UpdatePrices(crateID)
     if not AHOpen() then if ns.Say then ns.Say(L.CRATE_NEED_AH) end; return end
     if queue then return end
     queue, wanted = {}, {}
     local words = {}
     for _, c in ipairs(C:Crates()) do
-        for _, b in ipairs(c.bundles) do
+        for _, b in ipairs((not crateID or c.id == crateID) and c.bundles or {}) do
             wanted[b.canon] = true
             local w = (b.id and ItemName(b.id)) or C.Singular(b.name)   -- the whole name, singular
             if not words[w] then words[w] = true; queue[#queue + 1] = w end
@@ -367,9 +368,21 @@ local function GetRow(v, i)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
     -- a crate's own row: its name over the whole width
+    -- a crate's own row: "Search prices" for its bundles only
+    row.cbtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.cbtn:SetSize(130, 20)
+    row.cbtn:SetPoint("RIGHT", -2, 0)
+    row.cbtn:SetScript("OnClick", function(self) if self.crate then C:UpdatePrices(self.crate) end end)
+    row.cbtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L.CRATE_PRICES_ONE, 1, 0.82, 0)
+        GameTooltip:AddLine(AHOpen() and L.CRATE_PRICES_ONE_TIP or L.CRATE_NEED_AH, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    row.cbtn:SetScript("OnLeave", GameTooltip_Hide)
     row.head = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.head:SetPoint("LEFT", 26, 0)
-    row.head:SetPoint("RIGHT", -4, 0)
+    row.head:SetPoint("RIGHT", row.cbtn, "LEFT", -6, 0)
     row.head:SetJustifyH("LEFT")
     row.head:SetWordWrap(false)
     v.rows[i] = row
@@ -480,6 +493,7 @@ local function Draw(v, crates)
     local function Blank(r)
         r.text:SetText(""); r.head:SetText(""); r.have:SetText(""); r.miss:SetText("")
         r.unit:SetText(""); r.cost:SetText(""); r.btn:Hide(); r.btn.b = nil; r.icon:Hide()
+        r.cbtn:Hide(); r.cbtn.crate = nil
         r.bg:SetColorTexture(1, 1, 1, 0)
     end
     for _, c in ipairs(crates) do
@@ -488,6 +502,10 @@ local function Draw(v, crates)
         Blank(row)
         row.icon:SetTexture(c.icon); row.icon:Show()
         row.head:SetText(c.name .. (c.count > 1 and (" |cffffffffx" .. c.count .. "|r") or ""))
+        row.cbtn:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES_ONE)
+        row.cbtn.crate = c.id
+        row.cbtn:SetEnabled(AHOpen() and not queue or false)
+        row.cbtn:Show()
         Place(row, ROW + 4)
         for k, b in ipairs(c.bundles) do
             i = i + 1
