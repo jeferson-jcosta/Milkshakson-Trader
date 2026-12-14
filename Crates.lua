@@ -260,6 +260,7 @@ end
 C.SearchWord = SearchWord
 
 local queue, wanted = nil, {}
+local searchFor          -- the bundle of the last "Search" click (its results teach the item)
 local function AHOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
 
 local function ReadBrowse()
@@ -333,8 +334,25 @@ function C:SearchAH(b)
     local bar = ahf.SearchBar
     local box = bar and bar.SearchBox
     if not (box and box.SetText) then return end
-    box:SetText((b.id and ItemName(b.id)) or C.Singular(b.name))
+    local known = b.id and ItemName(b.id)
+    local first = known or C.Singular(b.name)
+    box:SetText(first)
     if bar.StartSearch then pcall(bar.StartSearch, bar) end
+    if known then return end
+    -- item not known yet: its results teach it; nothing found in the singular ->
+    -- the name as the crate writes it (some items are named like a plural)
+    b.canon = b.canon or C.Canon(b.name)
+    wanted[b.canon] = true
+    searchFor = b
+    C_Timer.After(1.5, function()
+        if searchFor ~= b then return end
+        searchFor = nil
+        if Known()[b.canon] or first == b.name or not AHOpen() then C:Render(); return end
+        searchFor = b              -- before the search: its results may come at once
+        box:SetText(b.name)
+        if bar.StartSearch then pcall(bar.StartSearch, bar) end
+        C_Timer.After(1.5, function() if searchFor == b then searchFor = nil; C:Render() end end)
+    end)
 end
 
 ---------------------------------------------------------------------------
@@ -691,7 +709,7 @@ ev:SetScript("OnEvent", function(_, event)
     if event == "BANKFRAME_OPENED" then
         C:LearnBags(true)
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
-        if queue then ReadBrowse() end
+        if queue or searchFor then ReadBrowse() end
         return
     elseif event == "AUCTION_HOUSE_CLOSED" then
         queue = nil
