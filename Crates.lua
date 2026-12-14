@@ -18,7 +18,9 @@ local L = ns.L
 local C = {}
 ns.Crates = C
 
-local W, H, TOP, ROW = 420, 460, 34, 22
+local W, H, TOP, ROW = 560, 480, 34, 22
+-- list columns, from the right edge: Search button, cost of what is missing, unit price, missing, have
+local COL_BTN, COL_COST, COL_UNIT, COL_MISS, COL_HAVE = 84, 100, 88, 44, 52
 
 local function Call(f, ...)
     if type(f) ~= "function" then return nil end
@@ -330,30 +332,51 @@ end
 local frame          -- standalone window
 local views = {}     -- every view built: { root, content, rows, note, prices, status }
 
+-- one cell: a font string right-aligned in a column that ends `right` px from the row's right edge
+local function Cell(row, right, width, font)
+    local fs = row:CreateFontString(nil, "OVERLAY", font or "GameFontHighlightSmall")
+    fs:SetPoint("RIGHT", row, "RIGHT", -right, 0)
+    fs:SetWidth(width)
+    fs:SetJustifyH("RIGHT")
+    fs:SetWordWrap(false)
+    return fs
+end
+
 local function GetRow(v, i)
     if v.rows[i] then return v.rows[i] end
     local row = CreateFrame("Frame", nil, v.content)
     row:SetHeight(ROW)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints()
+    row.bg:SetColorTexture(1, 1, 1, 0)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
     row.icon:SetPoint("LEFT", 4, 0)
     row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-    row.btn:SetSize(84, 20)
+    row.btn:SetSize(COL_BTN - 4, 20)
     row.btn:SetPoint("RIGHT", -2, 0)
     row.btn:SetScript("OnClick", function(self) if self.b then C:SearchAH(self.b) end end)
-    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.right:SetPoint("RIGHT", row.btn, "LEFT", -6, 0)
-    row.right:SetJustifyH("RIGHT")
+    local x = COL_BTN + 4
+    row.cost = Cell(row, x, COL_COST - 6); x = x + COL_COST
+    row.unit = Cell(row, x, COL_UNIT - 6); x = x + COL_UNIT
+    row.miss = Cell(row, x, COL_MISS - 6); x = x + COL_MISS
+    row.have = Cell(row, x, COL_HAVE - 6); x = x + COL_HAVE
     row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.text:SetPoint("LEFT", 26, 0)
-    row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+    row.text:SetPoint("RIGHT", row, "RIGHT", -x, 0)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
+    -- a crate's own row: its name over the whole width
+    row.head = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.head:SetPoint("LEFT", 26, 0)
+    row.head:SetPoint("RIGHT", -4, 0)
+    row.head:SetJustifyH("LEFT")
+    row.head:SetWordWrap(false)
     v.rows[i] = row
     return row
 end
 
--- the inside of a view on `root` (note, list, "Update prices"); name = prefix for the button
+-- the inside of a view on `root` (note, column labels, list, "Update prices")
 local function BuildView(root, name, top)
     local v = { root = root, rows = {} }
     v.note = root:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -361,17 +384,37 @@ local function BuildView(root, name, top)
     v.note:SetPoint("RIGHT", -12, 0)
     v.note:SetJustifyH("LEFT")
     v.note:SetWordWrap(true)
+    -- column labels, fixed above the list (same columns as the rows)
+    local labels = CreateFrame("Frame", nil, root)
+    labels:SetPoint("TOPLEFT", 6, -(top + 30))
+    labels:SetPoint("TOPRIGHT", -6, -(top + 30))
+    labels:SetHeight(18)
+    local line = labels:CreateTexture(nil, "ARTWORK")
+    line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT")
+    line:SetHeight(1)
+    if ns.Theme then ns.Theme:Skin(line, "accent", 0.5) else line:SetColorTexture(1, 0.82, 0, 0.5) end
+    local x = COL_BTN + 4
+    v.lCost = Cell(labels, x, COL_COST - 6, "GameFontNormalSmall"); x = x + COL_COST
+    v.lUnit = Cell(labels, x, COL_UNIT - 6, "GameFontNormalSmall"); x = x + COL_UNIT
+    v.lMiss = Cell(labels, x, COL_MISS - 6, "GameFontNormalSmall"); x = x + COL_MISS
+    v.lHave = Cell(labels, x, COL_HAVE - 6, "GameFontNormalSmall"); x = x + COL_HAVE
+    v.lName = labels:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    v.lName:SetPoint("LEFT", 26, 0)
+    v.lName:SetJustifyH("LEFT")
     local scroll = CreateFrame("ScrollFrame", nil, root)
-    scroll:SetPoint("TOPLEFT", 6, -(top + 34))
+    scroll:SetPoint("TOPLEFT", 6, -(top + 52))
     scroll:SetPoint("BOTTOMRIGHT", -6, 40)
     scroll:EnableMouseWheel(true)
+    v.scroll = scroll
     v.content = CreateFrame("Frame", nil, scroll)
-    v.content:SetSize(math.max(200, (root:GetWidth() or W) - 12), 1)
+    v.content:SetSize(W - 24, 1)
     scroll:SetScrollChild(v.content)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         local max = math.max(0, v.content:GetHeight() - self:GetHeight())
         self:SetVerticalScroll(math.min(math.max(self:GetVerticalScroll() - delta * ROW * 2, 0), max))
     end)
+    -- the list as wide as what shows of it (the root has no size until it is placed)
+    scroll:SetScript("OnSizeChanged", function(self, w) if w and w > 0 then v.content:SetWidth(w) end end)
     v.prices = CreateFrame("Button", name .. "Prices", root, "UIPanelButtonTemplate")
     v.prices:SetSize(180, 24)
     v.prices:SetPoint("BOTTOMLEFT", 10, 10)
@@ -417,9 +460,16 @@ end
 
 local function Draw(v, crates)
     v.note:SetText(L.CRATE_NOTE)
+    v.lName:SetText(L.CRATE_COL_BUNDLE)
+    v.lHave:SetText(L.CRATE_COL_HAVE)
+    v.lMiss:SetText(L.CRATE_COL_MISS)
+    v.lUnit:SetText(L.CRATE_COL_UNIT)
+    v.lCost:SetText(L.CRATE_COL_COST)
     v.prices:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES)
     v.prices:SetEnabled(AHOpen() and not queue or false)
     v.status:SetText(AHOpen() and "" or L.CRATE_NEED_AH)
+    local sw = v.scroll and v.scroll:GetWidth()
+    if sw and sw > 0 then v.content:SetWidth(sw) end
     local i, y = 0, 0
     local function Place(r, h)
         r:ClearAllPoints()
@@ -427,25 +477,33 @@ local function Draw(v, crates)
         r:Show()
         y = y + h
     end
+    local function Blank(r)
+        r.text:SetText(""); r.head:SetText(""); r.have:SetText(""); r.miss:SetText("")
+        r.unit:SetText(""); r.cost:SetText(""); r.btn:Hide(); r.btn.b = nil; r.icon:Hide()
+        r.bg:SetColorTexture(1, 1, 1, 0)
+    end
     for _, c in ipairs(crates) do
         i = i + 1
         local row = GetRow(v, i)
+        Blank(row)
         row.icon:SetTexture(c.icon); row.icon:Show()
-        row.text:SetText("|cffffd100" .. c.name .. "|r" .. (c.count > 1 and (" x" .. c.count) or ""))
-        row.right:SetText("")
-        row.btn:Hide(); row.btn.b = nil
-        Place(row, ROW + 2)
+        row.head:SetText(c.name .. (c.count > 1 and (" |cffffffffx" .. c.count .. "|r") or ""))
+        Place(row, ROW + 4)
         for k, b in ipairs(c.bundles) do
             i = i + 1
             local r = GetRow(v, i)
-            r.icon:Hide()
-            local left, right = BundleLine(b)
-            if k == 1 and b.cost and b.missing > 0 then left = left .. " |cffffd100" .. L.CRATE_CHEAPEST .. "|r" end
-            r.text:SetText(left)
-            r.right:SetText(right)
+            Blank(r)
+            local done = b.missing == 0
+            local best = k == 1 and b.cost and b.missing > 0
+            r.text:SetText((done and CHECK or "") .. (best and ("|cffffd100" .. b.name .. "|r") or b.name))
+            r.have:SetText(("|cff%s%d/%d|r"):format(done and "40ff40" or "ffffff", math.min(b.have, b.qty), b.qty))
+            r.miss:SetText(done and "|cff40ff40-|r" or tostring(b.missing))
+            r.unit:SetText(b.unit and Money(b.unit) or "|cff909090?|r")
+            r.cost:SetText(done and ("|cff40ff40" .. L.CRATE_DONE .. "|r") or (b.cost and Money(b.cost)) or "|cff909090?|r")
+            if best then r.bg:SetColorTexture(1, 0.82, 0, 0.08) elseif k % 2 == 0 then r.bg:SetColorTexture(1, 1, 1, 0.03) end
             r.btn:SetText(L.CRATE_SEARCH)
             r.btn.b = b
-            r.btn:SetShown(b.missing > 0)
+            r.btn:SetShown(not done)
             Place(r, ROW)
         end
         y = y + 8
@@ -453,15 +511,14 @@ local function Draw(v, crates)
     if #crates == 0 then
         i = i + 1
         local r = GetRow(v, i)
-        r.icon:Hide(); r.btn:Hide(); r.right:SetText("")
-        r.text:SetText(L.CRATE_NONE)
+        Blank(r)
+        r.head:SetText(L.CRATE_NONE)
         Place(r, ROW)
     end
     for j = i + 1, #v.rows do v.rows[j]:Hide(); v.rows[j].btn.b = nil end
     v.content:SetHeight(math.max(y, 1))
 end
 
--- redraw every view that is on screen (the crates are read once for all)
 function C:Render()
     local crates
     for _, v in ipairs(views) do
@@ -529,10 +586,11 @@ function C:Attach(panel)
         else
             b.real = true
         end
-        if anchor then b:SetPoint("LEFT", anchor, "RIGHT", real and -14 or 4, 0)
-        else b:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 8, real and 2 or -2) end
+        -- side by side with a small gap, the same width (they overlapped with the game's -14 offset)
+        if anchor then b:SetPoint("LEFT", anchor, "RIGHT", 4, 0)
+        else b:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 10, real and 2 or -2) end
         b:SetText(label)
-        if real and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 0) end
+        if real and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 0, 180) end
         b:SetScript("OnClick", function() C:MainTab(key) end)
         mainTabs[key] = b
         return b
