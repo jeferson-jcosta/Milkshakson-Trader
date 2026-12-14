@@ -58,12 +58,15 @@ function C:Debug()
             local info = Call(C2.GetContainerItemInfo, bag, slot)
             local id = type(info) == "table" and info.itemID
             if id and not seen[id] then
-                local tip = C.TipLines(bag, slot)
+                local _, _, _, _, _, classID, subClassID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, id)
+                -- weapons and armour never ("1 - 3 damage", "Durability 20 / 20" look like bundles);
+                -- every Miscellaneous item (crates are there), and anything else with 2+ bundle lines
+                local gear = classID == 2 or classID == 4
+                local tip = (not gear) and C.TipLines(bag, slot) or {}
                 local n = 0
                 for _, t in ipairs(tip) do if Bundleish(t) then n = n + 1 end end
-                if n >= 2 then
+                if not gear and (n >= 2 or classID == 15) then
                     seen[id] = true
-                    local _, _, _, _, _, classID, subClassID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, id)
                     lines[#lines + 1] = ("#%d %s  class=%s/%s  bag=%d slot=%d  count=%s"):format(id,
                         tostring(info.hyperlink or "?"):gsub("|", "||"), tostring(classID), tostring(subClassID), bag, slot,
                         tostring(info.stackCount))
