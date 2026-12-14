@@ -3303,6 +3303,8 @@ local function BuildPanel()
     panel:SetScript("OnMouseWheel", function(_, d) offset = offset - d; F:Render() end)
     panel:SetScript("OnShow", function() F:Render() end)
     F:BuildRisk(title)
+    -- main tabs under the panel: "Buy & resell" (this) / "Waylaid crates" (Crates.lua)
+    if ns.Crates and ns.Crates.Attach then ns.Crates:Attach(panel) end
 end
 
 -- "Beta, at your own risk" (user 2026-12-11): a card over the panel until the

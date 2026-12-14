@@ -324,31 +324,64 @@ function C:SearchAH(b)
 end
 
 ---------------------------------------------------------------------------
--- Window
+-- The list, drawn in a "view": the standalone window (/tr crates) or the
+-- "Waylaid crates" main tab of the Auction House panel (Flip.lua)
 ---------------------------------------------------------------------------
-local frame, content, rows = nil, nil, {}
+local frame          -- standalone window
+local views = {}     -- every view built: { root, content, rows, note, prices, status }
 
-local function GetRow(i)
-    if rows[i] then return rows[i] end
-    local row = CreateFrame("Frame", nil, content)
+local function GetRow(v, i)
+    if v.rows[i] then return v.rows[i] end
+    local row = CreateFrame("Frame", nil, v.content)
     row:SetHeight(ROW)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
     row.icon:SetPoint("LEFT", 4, 0)
     row.btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-    row.btn:SetSize(80, 20)
+    row.btn:SetSize(84, 20)
     row.btn:SetPoint("RIGHT", -2, 0)
     row.btn:SetScript("OnClick", function(self) if self.b then C:SearchAH(self.b) end end)
     row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.right:SetPoint("RIGHT", row.btn, "LEFT", -6, 0)
     row.right:SetJustifyH("RIGHT")
     row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.text:SetPoint("LEFT", 8, 0)
+    row.text:SetPoint("LEFT", 26, 0)
     row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
-    rows[i] = row
+    v.rows[i] = row
     return row
+end
+
+-- the inside of a view on `root` (note, list, "Update prices"); name = prefix for the button
+local function BuildView(root, name, top)
+    local v = { root = root, rows = {} }
+    v.note = root:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    v.note:SetPoint("TOPLEFT", 12, -top)
+    v.note:SetPoint("RIGHT", -12, 0)
+    v.note:SetJustifyH("LEFT")
+    v.note:SetWordWrap(true)
+    local scroll = CreateFrame("ScrollFrame", nil, root)
+    scroll:SetPoint("TOPLEFT", 6, -(top + 34))
+    scroll:SetPoint("BOTTOMRIGHT", -6, 40)
+    scroll:EnableMouseWheel(true)
+    v.content = CreateFrame("Frame", nil, scroll)
+    v.content:SetSize(math.max(200, (root:GetWidth() or W) - 12), 1)
+    scroll:SetScrollChild(v.content)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, v.content:GetHeight() - self:GetHeight())
+        self:SetVerticalScroll(math.min(math.max(self:GetVerticalScroll() - delta * ROW * 2, 0), max))
+    end)
+    v.prices = CreateFrame("Button", name .. "Prices", root, "UIPanelButtonTemplate")
+    v.prices:SetSize(180, 24)
+    v.prices:SetPoint("BOTTOMLEFT", 10, 10)
+    v.prices:SetScript("OnClick", function() C:UpdatePrices() end)
+    v.status = root:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    v.status:SetPoint("LEFT", v.prices, "RIGHT", 8, 0)
+    v.status:SetPoint("RIGHT", -10, 0)
+    v.status:SetJustifyH("LEFT")
+    views[#views + 1] = v
+    return v
 end
 
 local function Build()
@@ -374,67 +407,38 @@ local function Build()
     tinsert(UISpecialFrames, "MilkshaksonTraderCrates")
     local t = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     t:SetPoint("TOPLEFT", 12, -10)
-    frame.title = t
+    t:SetText(L.CRATE_TITLE)
     if ns.Theme then ns.Theme:Skin(t, "title") end
     if ns.TitleBar then ns:TitleBar(frame, "MilkshaksonTraderCratesClose") end
-    frame.note = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    frame.note:SetPoint("TOPLEFT", 12, -TOP)
-    frame.note:SetPoint("RIGHT", -12, 0)
-    frame.note:SetJustifyH("LEFT")
-    frame.note:SetWordWrap(true)
-    local scroll = CreateFrame("ScrollFrame", nil, frame)
-    scroll:SetPoint("TOPLEFT", 6, -(TOP + 34))
-    scroll:SetPoint("BOTTOMRIGHT", -6, 40)
-    scroll:EnableMouseWheel(true)
-    content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(W - 12, 1)
-    scroll:SetScrollChild(content)
-    scroll:SetScript("OnMouseWheel", function(self, delta)
-        local max = math.max(0, content:GetHeight() - self:GetHeight())
-        self:SetVerticalScroll(math.min(math.max(self:GetVerticalScroll() - delta * ROW * 2, 0), max))
-    end)
-    frame.prices = CreateFrame("Button", "MilkshaksonTraderCratesPrices", frame, "UIPanelButtonTemplate")
-    frame.prices:SetSize(180, 24)
-    frame.prices:SetPoint("BOTTOMLEFT", 10, 10)
-    frame.prices:SetScript("OnClick", function() C:UpdatePrices() end)
-    frame.status = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    frame.status:SetPoint("LEFT", frame.prices, "RIGHT", 8, 0)
-    frame.status:SetPoint("RIGHT", -10, 0)
-    frame.status:SetJustifyH("LEFT")
+    frame.view = BuildView(frame, "MilkshaksonTraderCrates", TOP)
     frame:SetScript("OnShow", function() C:LearnBags(false); C:Render() end)
     frame:Hide()
 end
 
-function C:Render()
-    if not (frame and frame:IsShown()) then return end
-    frame.title:SetText(L.CRATE_TITLE)
-    frame.note:SetText(L.CRATE_NOTE)
-    frame.prices:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES)
-    frame.prices:SetEnabled(AHOpen() and not queue or false)
-    frame.status:SetText(AHOpen() and "" or L.CRATE_NEED_AH)
+local function Draw(v, crates)
+    v.note:SetText(L.CRATE_NOTE)
+    v.prices:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES)
+    v.prices:SetEnabled(AHOpen() and not queue or false)
+    v.status:SetText(AHOpen() and "" or L.CRATE_NEED_AH)
     local i, y = 0, 0
-    local crates = C:Crates()
+    local function Place(r, h)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", v.content, "TOPLEFT", 0, -y); r:SetPoint("TOPRIGHT", v.content, "TOPRIGHT", 0, -y)
+        r:Show()
+        y = y + h
+    end
     for _, c in ipairs(crates) do
         i = i + 1
-        local row = GetRow(i)
+        local row = GetRow(v, i)
         row.icon:SetTexture(c.icon); row.icon:Show()
-        row.text:ClearAllPoints()
-        row.text:SetPoint("LEFT", 26, 0)
-        row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
         row.text:SetText("|cffffd100" .. c.name .. "|r" .. (c.count > 1 and (" x" .. c.count) or ""))
         row.right:SetText("")
         row.btn:Hide(); row.btn.b = nil
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y); row:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
-        row:Show()
-        y = y + ROW + 2
+        Place(row, ROW + 2)
         for k, b in ipairs(c.bundles) do
             i = i + 1
-            local r = GetRow(i)
+            local r = GetRow(v, i)
             r.icon:Hide()
-            r.text:ClearAllPoints()
-            r.text:SetPoint("LEFT", 26, 0)
-            r.text:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
             local left, right = BundleLine(b)
             if k == 1 and b.cost and b.missing > 0 then left = left .. " |cffffd100" .. L.CRATE_CHEAPEST .. "|r" end
             r.text:SetText(left)
@@ -442,30 +446,100 @@ function C:Render()
             r.btn:SetText(L.CRATE_SEARCH)
             r.btn.b = b
             r.btn:SetShown(b.missing > 0)
-            r:ClearAllPoints()
-            r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y); r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
-            r:Show()
-            y = y + ROW
+            Place(r, ROW)
         end
         y = y + 8
     end
     if #crates == 0 then
         i = i + 1
-        local r = GetRow(i)
+        local r = GetRow(v, i)
         r.icon:Hide(); r.btn:Hide(); r.right:SetText("")
         r.text:SetText(L.CRATE_NONE)
-        r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0); r:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
-        r:Show()
-        y = ROW
+        Place(r, ROW)
     end
-    for j = i + 1, #rows do rows[j]:Hide(); rows[j].btn.b = nil end
-    content:SetHeight(math.max(y, 1))
+    for j = i + 1, #v.rows do v.rows[j]:Hide(); v.rows[j].btn.b = nil end
+    v.content:SetHeight(math.max(y, 1))
+end
+
+-- redraw every view that is on screen (the crates are read once for all)
+function C:Render()
+    local crates
+    for _, v in ipairs(views) do
+        if v.root:IsShown() and (not v.root.IsVisible or v.root:IsVisible()) then
+            crates = crates or C:Crates()
+            Draw(v, crates)
+        end
+    end
 end
 
 function C:Toggle()
     if not frame then Build() end
     if frame:IsShown() then frame:Hide() else frame:Show(); frame:Raise() end
+end
+
+---------------------------------------------------------------------------
+-- The Auction House panel: two main tabs under it, like the game's own
+-- windows (Character / Reputation...): "Buy & resell" and "Waylaid crates".
+-- The crates tab covers the panel's content with the crate list.
+---------------------------------------------------------------------------
+local panelView, mainTabs
+function C:MainTab(key)
+    local s = S()
+    if s then s.ahMain = key end
+    local p = panelView and panelView.root:GetParent()
+    if not p then return end
+    panelView.root:SetShown(key == "crates")
+    for k, b in pairs(mainTabs or {}) do
+        local on = k == key
+        if rawget(b, "real") then
+            pcall(on and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, b)
+        else
+            if on then b:LockHighlight() else b:UnlockHighlight() end
+            b:SetAlpha(on and 1 or 0.65)
+        end
+    end
+    if key == "crates" then C:LearnBags(false); C:Render() end
+end
+
+function C:Attach(panel)
+    if panelView or not panel then return end
+    -- the crates view: over the panel's content (title bar stays), under the beta card
+    local root = CreateFrame("Frame", "MilkshaksonTraderAHCrates", panel)
+    root:SetPoint("TOPLEFT", 4, -28)
+    root:SetPoint("BOTTOMRIGHT", -4, 4)
+    root:SetFrameLevel(panel:GetFrameLevel() + 40)
+    root:EnableMouse(true)
+    local bg = root:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.02, 0.02, 0.03, 0.97)
+    panelView = BuildView(root, "MilkshaksonTraderAHCrates", 6)
+    root:SetScript("OnShow", function() C:Render() end)
+    root:Hide()
+    -- the two main tabs, under the panel (the game's bottom tab template when it has it)
+    mainTabs = {}
+    local function Tab(key, label, anchor)
+        local name = "MilkshaksonTraderAHMain" .. key
+        local tpl = PanelTemplates_SelectTab and C_XMLUtil and C_XMLUtil.GetTemplateInfo
+            and C_XMLUtil.GetTemplateInfo("PanelTabButtonTemplate")
+        local b = tpl and CreateFrame("Button", name, panel, "PanelTabButtonTemplate")
+        local real = b and rawget(b, "LeftActive") ~= nil
+        if not real then
+            b = b or CreateFrame("Button", name, panel, "UIPanelButtonTemplate")
+            b:SetSize(170, 24)
+        else
+            b.real = true
+        end
+        if anchor then b:SetPoint("LEFT", anchor, "RIGHT", real and -14 or 4, 0)
+        else b:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 8, real and 2 or -2) end
+        b:SetText(label)
+        if real and PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 0) end
+        b:SetScript("OnClick", function() C:MainTab(key) end)
+        mainTabs[key] = b
+        return b
+    end
+    local t1 = Tab("trade", L.CRATE_MAIN_TRADE)
+    Tab("crates", L.CRATE_MAIN_CRATES, t1)
+    C:MainTab((S() or {}).ahMain == "crates" and "crates" or "trade")
 end
 
 ---------------------------------------------------------------------------
