@@ -65,8 +65,8 @@ function C:Debug()
                 local tip = (not gear) and C.TipLines(bag, slot) or {}
                 local n = 0
                 for _, t in ipairs(tip) do if Bundleish(t) then n = n + 1 end end
-                -- the reagent bag too: crates can sit there (it is the last bag)
-                local reagentBag = (NUM_REAGENTBAG_SLOTS or 0) > 0 and bag == BagLast()
+                -- the reagent bag too: crates can sit there (bag 5; the game's own index when it has one)
+                local reagentBag = bag == ((Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5)
                 if not gear and (n >= 2 or classID == 15 or reagentBag) then
                     seen[id] = true
                     lines[#lines + 1] = ("#%d %s  class=%s/%s  bag=%d slot=%d  count=%s"):format(id,
