@@ -24,13 +24,16 @@ function ns.AuctionSay(msg)
     print(PREFIX .. msg)
     pcall(MilkshaksonPhone_AuctionMessage, "Trader: " .. msg)
 end
-local W, H = 520, 400
+local W, H = 540, 500
 local ROW_H = 20
 
 local settings
 local frame, scroll, content, search, totals, empty
 local rows = {}
 local list = {}
+-- history filters and header (type, period, custom dates): one table, the
+-- main chunk is near Lua's 200-locals limit
+local hist = {}
 
 local COIN_G = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
 local COIN_S = "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
@@ -257,21 +260,223 @@ local function GetRow(i)
     return row
 end
 
+---------------------------------------------------------------------------
+-- History: header (summary) and filters (type, period)
+---------------------------------------------------------------------------
+-- who it was with, in the addon's language for the Auction House / a vendor
+function hist.With(r)
+    if r.type == "ah_buy" or r.type == "ah_sale" then return L.AH_NAME end
+    if r.type == "vendor_sale" then return L.VD_NPC end
+    return r.with or L.UNKNOWN
+end
+
+-- what kind of record: player trade, Auction House, vendor
+function hist.Kind(r)
+    if r.type == "ah_buy" or r.type == "ah_sale" then return "ah" end
+    if r.type == "vendor_sale" then return "vendor" end
+    return "player"
+end
+
+-- "dd/mm/yyyy" -> time at 00:00 of that day (nil when not a date)
+function hist.ParseDate(text)
+    local d, m, y = tostring(text or ""):match("^%s*(%d%d?)/(%d%d?)/(%d%d%d?%d?)%s*$")
+    d, m, y = tonumber(d), tonumber(m), tonumber(y)
+    if not (d and m and y) or m < 1 or m > 12 or d < 1 or d > 31 then return nil end
+    if y < 100 then y = 2000 + y end
+    return time({ year = y, month = m, day = d, hour = 0, min = 0, sec = 0 })
+end
+
+-- the period chosen: from, to (times; nil = open)
+function hist.Range()
+    local p = settings.histPeriod or "all"
+    local now = time()
+    local t = date("*t", now)
+    local midnight = time({ year = t.year, month = t.month, day = t.day, hour = 0, min = 0, sec = 0 })
+    if p == "today" then return midnight, nil end
+    if p == "7d" then return midnight - 6 * 86400, nil end
+    if p == "30d" then return midnight - 29 * 86400, nil end
+    if p == "month" then return time({ year = t.year, month = t.month, day = 1, hour = 0, min = 0, sec = 0 }), nil end
+    if p == "custom" then
+        local from = hist.ParseDate(settings.histFrom)
+        local to = hist.ParseDate(settings.histTo)
+        return from, to and (to + 86400 - 1) or nil      -- the end date counts whole
+    end
+    return nil, nil
+end
+
+function hist.Filter(src)
+    local kind = settings.histKind or "all"
+    local from, to = hist.Range()
+    local out = {}
+    for _, r in ipairs(src) do
+        local c = r.created or 0
+        if (kind == "all" or hist.Kind(r) == kind) and (not from or c >= from) and (not to or c <= to) then
+            out[#out + 1] = r
+        end
+    end
+    return out
+end
+
+-- header: a band in the theme's colours, big icon, title, the totals of what
+-- is listed (trades, received, paid, balance) and what is being shown
+function hist.BuildHeader(f)
+    local band = f:CreateTexture(nil, "BORDER")
+    band:SetPoint("TOPLEFT", 4, -30)
+    band:SetPoint("TOPRIGHT", -4, -30)
+    band:SetHeight(62)
+    ns.Theme:Skin(band, "accent", 0.16)
+    local edge = f:CreateTexture(nil, "ARTWORK")
+    edge:SetPoint("TOPLEFT", band, "BOTTOMLEFT", 0, 0)
+    edge:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT", 0, 0)
+    edge:SetHeight(1)
+    ns.Theme:Skin(edge, "accent", 0.7)
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(44, 44)
+    icon:SetPoint("LEFT", band, "LEFT", 10, 0)
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Note_02")
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    hist.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    hist.title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -1)
+    ns.Theme:Skin(hist.title, "title")
+    hist.sum = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    hist.sum:SetPoint("TOPLEFT", hist.title, "BOTTOMLEFT", 0, -3)
+    hist.sum:SetPoint("RIGHT", band, "RIGHT", -10, 0)
+    hist.sum:SetJustifyH("LEFT")
+    hist.sum:SetWordWrap(false)
+    hist.sub = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hist.sub:SetPoint("TOPLEFT", hist.sum, "BOTTOMLEFT", 0, -3)
+    hist.sub:SetPoint("RIGHT", band, "RIGHT", -10, 0)
+    hist.sub:SetJustifyH("LEFT")
+    hist.sub:SetWordWrap(false)
+end
+
+hist.PERIODS = { "all", "today", "7d", "30d", "month", "custom" }
+hist.KINDS = { "all", "player", "ah", "vendor" }
+
+function hist.Header(t)
+    if not hist.title then return end
+    hist.title:SetText(L.HIST_TITLE)
+    local sep = "  |cff808080·|r  "
+    hist.sum:SetText(L.HIST_SUM_N:format(t.n) .. sep .. L.HIST_SUM_GOT:format(Money(t.gotMoney)) .. sep
+        .. L.HIST_SUM_PAID:format(Money(t.gaveMoney)) .. sep .. L.HIST_SUM_NET:format(SignedMoney(t.net)))
+    local what = L["HIST_KIND_" .. (settings.histKind or "all")]
+    local when = L["HIST_PERIOD_" .. (settings.histPeriod or "all")]
+    if (settings.histPeriod or "all") == "custom" then
+        when = L.HIST_RANGE:format(settings.histFrom or "...", settings.histTo or "...")
+    end
+    hist.sub:SetText(L.HIST_SHOWING_WHAT:format(what, when))
+end
+
+-- the list starts under the filters (one more row while custom dates show)
+function hist.Layout()
+    local custom = (settings.histPeriod or "all") == "custom"
+    if hist.dates then hist.dates:SetShown(custom) end
+    if hist.scroll then
+        hist.scroll:ClearAllPoints()
+        hist.scroll:SetPoint("TOPLEFT", 8, custom and -180 or -154)
+        hist.scroll:SetPoint("BOTTOMRIGHT", -28, 28)
+    end
+end
+
+function hist.Toggle(b, on)
+    if on then b:LockHighlight() else b:UnlockHighlight() end
+    b:SetAlpha(on and 1 or 0.6)
+end
+
+function hist.BuildFilters(f)
+    -- type: All / Players / Auction House / Vendor
+    local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("TOPLEFT", 16, -132)
+    label:SetText(L.HIST_KIND)
+    hist.kinds = {}
+    local prev
+    for _, k in ipairs(hist.KINDS) do
+        local b = CreateFrame("Button", "MilkshaksonTraderKind_" .. k, f, "UIPanelButtonTemplate")
+        b:SetSize(72, 20)
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 2, 0) else b:SetPoint("LEFT", label, "RIGHT", 6, 0) end
+        b:SetText(L["HIST_KIND_" .. k])
+        b:SetScript("OnClick", function() settings.histKind = k; hist.Sync(); ns.Refresh() end)
+        hist.kinds[k] = b
+        prev = b
+    end
+    -- period: a menu (since ever, today, 7 / 30 days, this month, custom dates)
+    local pb = CreateFrame("Button", "MilkshaksonTraderPeriod", f, "UIPanelButtonTemplate")
+    pb:SetSize(150, 20)
+    pb:SetPoint("TOPRIGHT", -16, -130)
+    pb:SetScript("OnClick", function(self)
+        local function Set(v) settings.histPeriod = v; hist.Sync(); hist.Layout(); ns.Refresh() end
+        if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(self, function(_, root)
+                root:CreateTitle(L.HIST_PERIOD)
+                for _, p in ipairs(hist.PERIODS) do
+                    root:CreateRadio(L["HIST_PERIOD_" .. p], function() return (settings.histPeriod or "all") == p end, function() Set(p) end)
+                end
+            end)
+        else      -- no menus in this client: cycle
+            local cur = settings.histPeriod or "all"
+            for i, p in ipairs(hist.PERIODS) do if p == cur then Set(hist.PERIODS[i % #hist.PERIODS + 1]); return end end
+            Set("all")
+        end
+    end)
+    hist.period = pb
+    -- custom dates: from / to (dd/mm/yyyy), on their own row
+    local dates = CreateFrame("Frame", nil, f)
+    dates:SetPoint("TOPLEFT", 16, -154)
+    dates:SetPoint("TOPRIGHT", -16, -154)
+    dates:SetHeight(22)
+    local function Box(name, key, anchor, text)
+        local l = dates:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        if anchor then l:SetPoint("LEFT", anchor, "RIGHT", 16, 0) else l:SetPoint("LEFT", 0, 0) end
+        l:SetText(text)
+        local eb = CreateFrame("EditBox", name, dates, "InputBoxTemplate")
+        eb:SetSize(90, 20)
+        eb:SetPoint("LEFT", l, "RIGHT", 10, 0)
+        eb:SetAutoFocus(false)
+        eb:SetMaxLetters(10)
+        local function Commit(self)
+            local v = self:GetText()
+            settings[key] = (v ~= "" and hist.ParseDate(v)) and v or nil
+            self:SetText(settings[key] or "")
+            ns.Refresh()
+        end
+        eb:SetScript("OnEnterPressed", function(self) Commit(self); self:ClearFocus() end)
+        eb:SetScript("OnEditFocusLost", Commit)
+        eb:SetScript("OnEscapePressed", function(self) self:SetText(settings[key] or ""); self:ClearFocus() end)
+        return eb
+    end
+    hist.from = Box("MilkshaksonTraderFrom", "histFrom", nil, L.HIST_FROM)
+    hist.to = Box("MilkshaksonTraderTo", "histTo", hist.from, L.HIST_TO)
+    local hint = dates:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    hint:SetPoint("LEFT", hist.to, "RIGHT", 12, 0)
+    hint:SetText(L.HIST_DATE_HINT)
+    hist.dates = dates
+    hist.Sync()
+end
+
+-- buttons and boxes show the saved choices
+function hist.Sync()
+    for k, b in pairs(hist.kinds or {}) do hist.Toggle(b, (settings.histKind or "all") == k) end
+    if hist.period then hist.period:SetText(L.HIST_PERIOD .. ": " .. L["HIST_PERIOD_" .. (settings.histPeriod or "all")]) end
+    if hist.from then hist.from:SetText(settings.histFrom or "") end
+    if hist.to then hist.to:SetText(settings.histTo or "") end
+end
+
 local function Refresh()
     if not (frame and frame:IsShown()) then return end
     local filter = search:GetText() or ""
     local all = settings.historyAll and true or false
     if frame.allChars then frame.allChars:SetChecked(all) end
-    list = Store:List(filter, not all)
+    list = hist.Filter(Store:List(filter, not all))
     for i, r in ipairs(list) do
         local row = GetRow(i)
         row.rec = r
         row.when:SetText(date("%d/%m %H:%M", r.created or 0))
         -- every character: whose trade it was, in grey, before the partner
+        local with = hist.With(r)
         if all and r.char then
-            row.who:SetText("|cff999999" .. r.char .. ":|r " .. (r.with or L.UNKNOWN))
+            row.who:SetText("|cff999999" .. r.char .. ":|r " .. with)
         else
-            row.who:SetText(r.with or L.UNKNOWN)
+            row.who:SetText(with)
         end
         local ww = all and 150 or 90 -- wider while it carries the character too
         if row.who:GetWidth() ~= ww then
@@ -292,7 +497,8 @@ local function Refresh()
     content:SetHeight(math.max(1, #list * ROW_H))
     empty:SetText(#list == 0 and (filter ~= "" and L.EMPTY_FILTER or L.EMPTY) or "")
     local t = Store:Totals(list)
-    totals:SetText(L.TOTALS:format(t.n, Money(t.gotMoney), Money(t.gaveMoney), SignedMoney(t.net)))
+    hist.Header(t)
+    totals:SetText(L.HIST_SHOWING:format(#list))
 end
 ns.Refresh = Refresh
 
@@ -377,9 +583,10 @@ local function Build()
     frame.exportButton = exp
     ns.Theme:Skin(frame, "tree")
 
+    hist.BuildHeader(frame)
     search = CreateFrame("EditBox", "MilkshaksonTraderSearch", frame, "SearchBoxTemplate")
     search:SetSize(W - 28 - 150, 20)
-    search:SetPoint("TOPLEFT", 16, -34)
+    search:SetPoint("TOPLEFT", 16, -102)
 
     -- this character's trades (default) or every character's
     local all = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
@@ -407,8 +614,10 @@ local function Build()
     search:HookScript("OnTextChanged", function() Refresh() end)
     search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
 
+    hist.BuildFilters(frame)
     scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 8, -58)
+    hist.scroll = scroll
+    hist.Layout()
     scroll:SetPoint("BOTTOMRIGHT", -28, 28)
     content = CreateFrame("Frame", nil, scroll)
     content:SetSize(W - 40, 1)
