@@ -280,9 +280,17 @@ local function ReadBrowse()
     end
 end
 
+-- queue entries: { text, canon, alt }. alt = the name as the crate writes it,
+-- tried next when the singular found nothing (some items ARE named like a
+-- plural: "Lágrimas-de-arthas").
+local lastQ
 local function NextQuery()
     if not queue then return end
+    if lastQ and lastQ.alt and not Known()[lastQ.canon] then
+        table.insert(queue, 1, { text = lastQ.alt, canon = lastQ.canon })
+    end
     local q = table.remove(queue, 1)
+    lastQ = q
     if not q or not AHOpen() then
         queue = nil
         C:Render()
@@ -291,7 +299,7 @@ local function NextQuery()
     end
     local sorts = {}
     if Enum and Enum.AuctionHouseSortOrder then sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } end
-    Call(C_AuctionHouse.SendBrowseQuery, { searchString = q, sorts = sorts, filters = {}, itemClassFilters = {} })
+    Call(C_AuctionHouse.SendBrowseQuery, { searchString = q.text, sorts = sorts, filters = {}, itemClassFilters = {} })
     C_Timer.After(2, NextQuery)        -- the AH throttles queries: one every 2 s
 end
 
@@ -299,13 +307,16 @@ end
 function C:UpdatePrices(crateID)
     if not AHOpen() then if ns.Say then ns.Say(L.CRATE_NEED_AH) end; return end
     if queue then return end
-    queue, wanted = {}, {}
+    queue, wanted, lastQ = {}, {}, nil
     local words = {}
     for _, c in ipairs(C:Crates()) do
         for _, b in ipairs((not crateID or c.id == crateID) and c.bundles or {}) do
             wanted[b.canon] = true
             local w = (b.id and ItemName(b.id)) or C.Singular(b.name)   -- the whole name, singular
-            if not words[w] then words[w] = true; queue[#queue + 1] = w end
+            if not words[w] then
+                words[w] = true
+                queue[#queue + 1] = { text = w, canon = b.canon, alt = (not b.id and w ~= b.name) and b.name or nil }
+            end
         end
     end
     C:Render()
