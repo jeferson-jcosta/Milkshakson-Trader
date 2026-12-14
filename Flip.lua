@@ -3000,6 +3000,7 @@ local function BuildPanel()
     title:SetPoint("TOPLEFT", 12, -10)
     title:SetText(L.AH_TITLE)
     if ns.Theme then ns.Theme:Skin(title, "title") end
+    panel.titleText = title      -- the "Waylaid crates" main tab changes it (Crates.lua)
     -- close (the panel can also be open without the AH: /tr ah, Options)
     panel.close, panel.gear, panel.theme = ns:TitleBar(panel, "MilkshaksonTraderAHClose")
     panel.close:SetScript("OnClick", function() panel:Hide() end)

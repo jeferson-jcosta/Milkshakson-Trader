@@ -332,6 +332,7 @@ end
 ---------------------------------------------------------------------------
 local frame          -- standalone window
 local views = {}     -- every view built: { root, content, rows, note, prices, status }
+C.views = views     -- (tests)
 
 -- one cell: a font string right-aligned in a column that ends `right` px from the row's right edge
 local function Cell(row, right, width, font)
@@ -392,11 +393,39 @@ end
 -- the inside of a view on `root` (note, column labels, list, "Update prices")
 local function BuildView(root, name, top)
     local v = { root = root, rows = {} }
+    -- header: a band in the theme's colour, a big crate icon, the title, a
+    -- summary (crates, ready to turn in, cost of the cheapest bundles) and a hint
+    local HEAD = 62
+    local band = root:CreateTexture(nil, "BORDER")
+    band:SetPoint("TOPLEFT", 4, -top)
+    band:SetPoint("TOPRIGHT", -4, -top)
+    band:SetHeight(HEAD)
+    if ns.Theme then ns.Theme:Skin(band, "accent", 0.16) else band:SetColorTexture(1, 0.82, 0, 0.12) end
+    local edge = root:CreateTexture(nil, "ARTWORK")
+    edge:SetPoint("TOPLEFT", band, "BOTTOMLEFT", 0, 0)
+    edge:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT", 0, 0)
+    edge:SetHeight(1)
+    if ns.Theme then ns.Theme:Skin(edge, "accent", 0.7) else edge:SetColorTexture(1, 0.82, 0, 0.7) end
+    v.hIcon = root:CreateTexture(nil, "ARTWORK")
+    v.hIcon:SetSize(44, 44)
+    v.hIcon:SetPoint("LEFT", band, "LEFT", 10, 0)
+    v.hIcon:SetTexture("Interface\\Icons\\INV_Crate_01")
+    v.hIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    v.hTitle = root:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.hTitle:SetPoint("TOPLEFT", v.hIcon, "TOPRIGHT", 10, -1)
+    v.hTitle:SetJustifyH("LEFT")
+    if ns.Theme then ns.Theme:Skin(v.hTitle, "title") end
+    v.hSum = root:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    v.hSum:SetPoint("TOPLEFT", v.hTitle, "BOTTOMLEFT", 0, -3)
+    v.hSum:SetPoint("RIGHT", band, "RIGHT", -10, 0)
+    v.hSum:SetJustifyH("LEFT")
+    v.hSum:SetWordWrap(false)
     v.note = root:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    v.note:SetPoint("TOPLEFT", 12, -top)
-    v.note:SetPoint("RIGHT", -12, 0)
+    v.note:SetPoint("TOPLEFT", v.hSum, "BOTTOMLEFT", 0, -3)
+    v.note:SetPoint("RIGHT", band, "RIGHT", -10, 0)
     v.note:SetJustifyH("LEFT")
-    v.note:SetWordWrap(true)
+    v.note:SetWordWrap(false)
+    top = top + HEAD - 22      -- what follows (labels, list) starts under the header
     -- column labels, fixed above the list (same columns as the rows)
     local labels = CreateFrame("Frame", nil, root)
     labels:SetPoint("TOPLEFT", 6, -(top + 30))
@@ -472,6 +501,21 @@ local function Build()
 end
 
 local function Draw(v, crates)
+    -- header: what you have and what completing costs (cheapest bundle of each crate)
+    local n, ready, total, unknown = 0, 0, 0, false
+    for _, c in ipairs(crates) do
+        n = n + c.count
+        local b1 = c.bundles[1]
+        if b1 and b1.missing == 0 then ready = ready + 1
+        elseif b1 and b1.cost then total = total + b1.cost
+        else unknown = true end
+    end
+    v.hTitle:SetText(L.CRATE_TITLE)
+    if crates[1] and crates[1].icon then v.hIcon:SetTexture(crates[1].icon) end
+    local parts = { L.CRATE_SUM_N:format(n) }
+    if ready > 0 then parts[#parts + 1] = "|cff40ff40" .. L.CRATE_SUM_READY:format(ready) .. "|r" end
+    if total > 0 then parts[#parts + 1] = L.CRATE_SUM_COST:format(Money(total)) .. (unknown and (" |cff909090" .. L.CRATE_SUM_UNKNOWN .. "|r") or "") end
+    v.hSum:SetText(n > 0 and table.concat(parts, "  |cff808080·|r  ") or L.CRATE_NONE)
     v.note:SetText(L.CRATE_NOTE)
     v.lName:SetText(L.CRATE_COL_BUNDLE)
     v.lHave:SetText(L.CRATE_COL_HAVE)
@@ -561,9 +605,12 @@ local panelView, mainTabs
 function C:MainTab(key)
     local s = S()
     if s then s.ahMain = key end
-    local p = panelView and panelView.root:GetParent()
+    local p = panelView and panelView.panel
     if not p then return end
     panelView.root:SetShown(key == "crates")
+    -- the panel's title follows the tab (Flip.lua keeps its font string in panel.titleText)
+    local tt = rawget(p, "titleText")
+    if tt then tt:SetText(key == "crates" and L.CRATE_PANEL_TITLE or L.AH_TITLE) end
     for k, b in pairs(mainTabs or {}) do
         local on = k == key
         if rawget(b, "real") then
@@ -588,6 +635,7 @@ function C:Attach(panel)
     bg:SetAllPoints()
     bg:SetColorTexture(0.02, 0.02, 0.03, 0.97)
     panelView = BuildView(root, "MilkshaksonTraderAHCrates", 6)
+    panelView.panel = panel
     root:SetScript("OnShow", function() C:Render() end)
     root:Hide()
     -- the two main tabs, under the panel (the game's bottom tab template when it has it)
