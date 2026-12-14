@@ -243,25 +243,31 @@ function C.OnTooltip(tt, data)
 end
 
 ---------------------------------------------------------------------------
--- Auction House: one browse per bundle; results teach names and prices
+-- Auction House search: ONE rule (C.Names) and ONE routine (Run), used by a
+-- bundle's "Search" button and by "Search prices" / "Update prices" alike.
+-- Results teach names and prices.
 ---------------------------------------------------------------------------
--- the word to search for: the longest one that is not a plural ("Mithril", "Runatrama")
-local function SearchWord(name)
-    local best, alt, altLen = nil, nil, 0
-    for w in name:gmatch("[^%s%-]+") do
-        if #w >= 4 then
-            if not w:find("s$") then
-                if not best or #w > #best then best = w end
-            elseif #w > altLen then alt, altLen = (w:gsub("s$", "")), #w end
-        end
-    end
-    return best or alt or name
-end
-C.SearchWord = SearchWord
+local AHOpen
+local wanted = {}        -- canon names the running search may learn
+local queue              -- bundles still to search ("Search prices"); nil = idle
+local current            -- the bundle being searched now
+local runToken = 0       -- a new search cancels the one before
+local PAUSE = 2          -- seconds per search: the AH throttles queries
 
-local queue, wanted = nil, {}
-local searchFor          -- the bundle of the last "Search" click (its results teach the item)
-local function AHOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
+function AHOpen() return AuctionHouseFrame and AuctionHouseFrame:IsShown() end
+
+-- the names to type for a bundle, in order: the item's own name when known;
+-- else the singular, then the name as the crate writes it (some items ARE
+-- named like a plural: "Lágrimas-de-arthas")
+function C.Names(b)
+    b.canon = b.canon or C.Canon(b.name)
+    local id = b.id or Known()[b.canon]
+    local own = id and ItemName(id)
+    if own then return { own } end
+    local one = C.Singular(b.name)
+    if one ~= b.name then return { one, b.name } end
+    return { b.name }
+end
 
 local function ReadBrowse()
     local res = Call(C_AuctionHouse and C_AuctionHouse.GetBrowseResults)
@@ -271,8 +277,9 @@ local function ReadBrowse()
     s.crateSeen = s.crateSeen or {}
     for _, r in ipairs(res) do
         local id = type(r.itemKey) == "table" and r.itemKey.itemID
-        local key = id and Call(C_AuctionHouse.GetItemKeyInfo, r.itemKey)   -- the AH's own name (item maybe not cached yet)
+        local key = id and Call(C_AuctionHouse.GetItemKeyInfo, r.itemKey)   -- the AH's own name
         local name = id and (ItemName(id) or (type(key) == "table" and key.itemName) or nil)
+        if id and not name then Call(C_Item and C_Item.RequestLoadItemDataByID, id) end   -- read again when it loads
         local k = name and C.Canon(name)
         if k and wanted[k] then
             Known()[k] = id
@@ -281,78 +288,82 @@ local function ReadBrowse()
     end
 end
 
--- queue entries: { text, canon, alt }. alt = the name as the crate writes it,
--- tried next when the singular found nothing (some items ARE named like a
--- plural: "Lágrimas-de-arthas").
-local lastQ
-local function NextQuery()
-    if not queue then return end
-    if lastQ and lastQ.alt and not Known()[lastQ.canon] then
-        table.insert(queue, 1, { text = lastQ.alt, canon = lastQ.canon })
+-- type the text in the game's own search (Buy tab), as a player would
+local function Send(text)
+    local ahf = AuctionHouseFrame
+    if ahf and ahf.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+        pcall(ahf.SetDisplayMode, ahf, AuctionHouseFrameDisplayMode.Buy)
     end
-    local q = table.remove(queue, 1)
-    lastQ = q
-    if not q or not AHOpen() then
-        queue = nil
-        C:Render()
-        if ns.Say then ns.Say(L.CRATE_PRICES_DONE) end
+    local bar = ahf and ahf.SearchBar
+    local box = type(bar) == "table" and bar.SearchBox
+    if type(box) == "table" and box.SetText and bar.StartSearch then
+        box:SetText(text)
+        pcall(bar.StartSearch, bar)
         return
     end
     local sorts = {}
     if Enum and Enum.AuctionHouseSortOrder then sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } end
-    Call(C_AuctionHouse.SendBrowseQuery, { searchString = q.text, sorts = sorts, filters = {}, itemClassFilters = {} })
-    C_Timer.After(2, NextQuery)        -- the AH throttles queries: one every 2 s
+    Call(C_AuctionHouse and C_AuctionHouse.SendBrowseQuery, { searchString = text, sorts = sorts, filters = {}, itemClassFilters = {} })
+end
+
+-- one bundle: each name of C.Names in turn until the item is known; then done()
+local function Run(b, done)
+    runToken = runToken + 1
+    local token = runToken
+    local names = C.Names(b)
+    wanted[b.canon] = true
+    local i = 0
+    local function Step()
+        if token ~= runToken then return end
+        if i > 0 then ReadBrowse() end         -- late results / names that loaded since
+        i = i + 1
+        local text = names[i]
+        if (i > 1 and Known()[b.canon]) or not text or not AHOpen() then
+            current = nil
+            done()
+            return
+        end
+        current = b
+        Send(text)
+        C_Timer.After(PAUSE, Step)
+    end
+    Step()
+end
+
+local function NextBundle()
+    local b = queue and table.remove(queue, 1)
+    if not b or not AHOpen() then
+        local was = queue
+        queue = nil
+        C:Render()
+        if was and ns.Say then ns.Say(L.CRATE_PRICES_DONE) end
+        return
+    end
+    Run(b, NextBundle)
 end
 
 -- crateID: only that crate's bundles (its own "Search prices" button); nil = every crate
 function C:UpdatePrices(crateID)
     if not AHOpen() then if ns.Say then ns.Say(L.CRATE_NEED_AH) end; return end
     if queue then return end
-    queue, wanted, lastQ = {}, {}, nil
-    local words = {}
+    queue, wanted = {}, {}
+    local seen = {}
     for _, c in ipairs(C:Crates()) do
         for _, b in ipairs((not crateID or c.id == crateID) and c.bundles or {}) do
             wanted[b.canon] = true
-            local w = (b.id and ItemName(b.id)) or C.Singular(b.name)   -- the whole name, singular
-            if not words[w] then
-                words[w] = true
-                queue[#queue + 1] = { text = w, canon = b.canon, alt = (not b.id and w ~= b.name) and b.name or nil }
-            end
+            if not seen[b.canon] then seen[b.canon] = true; queue[#queue + 1] = b end
         end
     end
     C:Render()
-    NextQuery()
+    NextBundle()
 end
 
--- the game's own Buy tab searched for this bundle (you buy there yourself)
+-- a bundle's "Search": the game's Buy tab shows it (you buy there yourself)
 function C:SearchAH(b)
     if not AHOpen() then if ns.Say then ns.Say(L.CRATE_NEED_AH) end; return end
-    local ahf = AuctionHouseFrame
-    if ahf.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
-        pcall(ahf.SetDisplayMode, ahf, AuctionHouseFrameDisplayMode.Buy)
-    end
-    local bar = ahf.SearchBar
-    local box = bar and bar.SearchBox
-    if not (box and box.SetText) then return end
-    local known = b.id and ItemName(b.id)
-    local first = known or C.Singular(b.name)
-    box:SetText(first)
-    if bar.StartSearch then pcall(bar.StartSearch, bar) end
-    if known then return end
-    -- item not known yet: its results teach it; nothing found in the singular ->
-    -- the name as the crate writes it (some items are named like a plural)
-    b.canon = b.canon or C.Canon(b.name)
-    wanted[b.canon] = true
-    searchFor = b
-    C_Timer.After(1.5, function()
-        if searchFor ~= b then return end
-        searchFor = nil
-        if Known()[b.canon] or first == b.name or not AHOpen() then C:Render(); return end
-        searchFor = b              -- before the search: its results may come at once
-        box:SetText(b.name)
-        if bar.StartSearch then pcall(bar.StartSearch, bar) end
-        C_Timer.After(1.5, function() if searchFor == b then searchFor = nil; C:Render() end end)
-    end)
+    if queue then return end
+    wanted = {}
+    Run(b, function() C:Render() end)
 end
 
 ---------------------------------------------------------------------------
@@ -711,18 +722,20 @@ end
 local due = false
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
-    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }) do
+    "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_KEY_ITEM_INFO_RECEIVED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event)
     if not S() then return end
     if event == "BANKFRAME_OPENED" then
         C:LearnBags(true)
-    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
-        if queue or searchFor then ReadBrowse() end
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
+        or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+        if current then ReadBrowse() end
         return
     elseif event == "AUCTION_HOUSE_CLOSED" then
-        queue = nil
+        queue, current = nil, nil
+        runToken = runToken + 1
     end
     if due then return end
     due = true
