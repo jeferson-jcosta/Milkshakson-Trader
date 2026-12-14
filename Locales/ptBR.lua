@@ -294,6 +294,8 @@ L.CFG_CLEAR      = "Apagar histórico"
 L.CFG_DATA       = "Onde ficam os dados"
 L.CFG_DATA_NOTE  = "WTF\\Account\\<conta>\\SavedVariables\\Milkshakson-Trader.lua. Remover o addon mantém os dados; apagar esse arquivo (ou a pasta WTF) perde tudo. Use Exportar para guardar uma cópia."
 L.CFG_LANGUAGE   = "Idioma"
+L.TAB_GENERAL    = "Geral"
+L.TAB_AH         = "Casa de Leilões"
 
 -- Revenda no vendedor (AH -> NPC)
 L.AH_TAB_VENDOR  = "Vendedor"

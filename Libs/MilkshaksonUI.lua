@@ -4,7 +4,7 @@
 -- sub-page per addon. Falls back to a standalone window if the Settings
 -- API is unavailable.
 
-local VERSION = 15
+local VERSION = 16
 local lib = _G.MilkshaksonUI
 if lib and (lib.version or 0) >= VERSION then return end
 lib = lib or {}
@@ -65,7 +65,7 @@ end
 function lib:Register(panel, name)
     -- built again (language changed): same page, new texts
     if rawget(panel, "category") then
-        panel:SetHeight(-panel.y + 24)
+        self:Resize(panel)
         panel:Refresh()
         return rawget(panel, "category")
     end
@@ -125,6 +125,9 @@ function lib:NewPanel(title, desc)
         d:SetJustifyH("LEFT")
         d:SetText(desc or "")
         old.y = -64
+        for _, f in ipairs(rawget(old, "tabs") or {}) do f:Hide() end
+        for _, f in ipairs(rawget(old, "tabBtns") or {}) do f:Hide() end
+        old.tabs, old.tabBtns, old.tabsY = nil, nil, nil
         lib:SupportBanner(old)
         return old
     end
@@ -155,21 +158,109 @@ function lib:NewPanel(title, desc)
     d:SetText(desc or "")
     p.y = -64
     lib:SupportBanner(p)
-    outer:SetScript("OnShow", function() p:SetHeight(-p.y + 24); p:Refresh() end)
+    p.scroll = scroll
+    outer:SetScript("OnShow", function() lib:Resize(p); p:Refresh() end)
     -- The Settings panel also calls these on canvas pages.
     outer.OnRefresh = function() p:Refresh() end
     outer.OnCommit = function() end
     outer.OnDefault = function() end
     function p:Refresh()
         self.refreshing = true
+        for _, t in ipairs(rawget(self, "tabs") or {}) do t.refreshing = true end
         for _, fn in ipairs(self.refreshers) do
             local ok, err = pcall(fn)
             if not ok then geterrorhandler()(err) end
         end
+        for _, t in ipairs(rawget(self, "tabs") or {}) do t.refreshing = false end
         self.refreshing = false
     end
     lib.panels[title] = p
     return p
+end
+
+---------------------------------------------------------------------------
+-- Tabs (v16): options grouped in tabs (user rule). After the header (title,
+-- fair play notice, coffee banner) the addon calls
+--   local p = UI:Tab(panel, "Window")   -- widgets on p go into that tab
+-- Each tab is its own page (y cursor), sharing the panel's refreshers.
+-- The row of tab buttons wraps; the open tab is kept across a rebuild
+-- (language change) by its position.
+---------------------------------------------------------------------------
+local TAB_GAP = 4
+local function LayoutTabs(p)
+    local btns = rawget(p, "tabBtns")
+    if not btns then return end
+    local maxX = math.max(300, (p:GetWidth() or 600) - 16)
+    local x, y = 16, rawget(p, "tabsY")
+    for _, b in ipairs(btns) do
+        local w = b:GetWidth()
+        if x > 16 and x + w > maxX then x = 16; y = y - 24 end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", x, y)
+        x = x + w + TAB_GAP
+    end
+    p.tabsBottom = y - 30
+    for _, t in ipairs(rawget(p, "tabs")) do
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", p, "TOPLEFT", 0, rawget(p, "tabsBottom"))
+        t:SetPoint("RIGHT", p, "RIGHT", 0, 0)
+    end
+end
+
+function lib:Resize(p)
+    if rawget(p, "tabs") and rawget(p, "tabs")[1] then
+        LayoutTabs(p)
+        local t = rawget(p, "tabs")[rawget(p, "tabIndex") or 1]
+        if not t then return self:SelectTab(p, 1) end
+        t:SetHeight(math.max(10, -t.y + 8))
+        p:SetHeight(-rawget(p, "tabsBottom") - t.y + 24)
+    else
+        p:SetHeight(-p.y + 24)
+    end
+end
+
+function lib:SelectTab(p, i)
+    if not (rawget(p, "tabs") and rawget(p, "tabs")[i]) then return end
+    p.tabIndex = i
+    for j, t in ipairs(rawget(p, "tabs")) do
+        local b, on = rawget(p, "tabBtns")[j], (j == i)
+        t:SetShown(on)
+        if b then
+            if on then b:LockHighlight() else b:UnlockHighlight() end
+            local fs = b:GetFontString()
+            if fs then
+                if on then fs:SetTextColor(1, 0.82, 0) else fs:SetTextColor(0.8, 0.8, 0.8) end
+            end
+        end
+    end
+    if rawget(p, "scroll") then rawget(p, "scroll"):SetVerticalScroll(0) end
+    self:Resize(p)
+end
+
+function lib:Tab(p, name)
+    if not rawget(p, "tabs") then
+        p.tabs, p.tabBtns = {}, {}
+        p.tabsY = p.y - 4
+    end
+    local i = #rawget(p, "tabs") + 1
+    local t = CreateFrame("Frame", nil, p)
+    t.y = -4
+    t.refreshers = p.refreshers
+    t.refreshing = false
+    t.root = p
+    t.Refresh = function() p:Refresh() end
+    t:SetHeight(10)
+    t:Hide()
+    rawget(p, "tabs")[i] = t
+    local b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    b:SetText(name)
+    local fs = b:GetFontString()
+    b:SetSize(math.max(80, (fs and fs:GetStringWidth() or 60) + 24), 22)
+    b:SetScript("OnClick", function() lib:SelectTab(p, i) end)
+    rawget(p, "tabBtns")[i] = b
+    LayoutTabs(p)
+    if i == (rawget(p, "tabIndex") or 1) then self:SelectTab(p, i) else self:SelectTab(p, rawget(p, "tabIndex") or 1) end
+    return t
 end
 
 function lib:Section(p, text)

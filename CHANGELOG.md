@@ -1,5 +1,8 @@
 # Changelog - Milkshakson - Trader
 
+## Unreleased
+- **Options in tabs:** the settings page is grouped in tabs (one subject per tab) instead of one long page; the open tab is kept when you change the language (shared MilkshaksonUI v16).
+
 ## 0.3.0
 - The Trader window stays above other windows while it is open.
 - **Trades tab: header and filters.** A header in your faction's colours with the totals of what is listed (records, received, paid, balance). Filter by type (All, Players, Auction House, Vendor) and by period (since ever, today, last 7 / 30 days, this month, or between two dates). The Auction House and the vendor are named in the addon's language.

@@ -7,10 +7,17 @@ function ns:BuildOptions(db)
     if not UI then return end
     local R = function() if ns.Refresh then ns.Refresh() end end
 
-    local p = UI:NewPanel("Trader", L.CFG_DESC)
-    if UI.FairPlay then UI:FairPlay(p, ns.localeCode) end -- fair play notice (all Milkshakson addons)
+    local root = UI:NewPanel("Trader", L.CFG_DESC)
+    if UI.FairPlay then UI:FairPlay(root, ns.localeCode) end -- fair play notice (all Milkshakson addons)
+    -- settings grouped in tabs (lib v16; older lib: one long page with sections)
+    local function Tab(name, section)
+        if UI.Tab then return UI:Tab(root, name) end
+        UI:Section(root, section or name)
+        return root
+    end
 
-    UI:Section(p, L.CFG_LOOK)
+    local p = Tab(L.TAB_GENERAL, L.CFG_LOOK)
+    if UI.Tab then UI:Section(p, L.CFG_LOOK) end
     UI:Note(p, L.CFG_THEME)
     UI:Radio(p, { { "auto", L.CFG_THEME_AUTO }, { "alliance", L.CFG_THEME_ALLIANCE }, { "horde", L.CFG_THEME_HORDE } },
         function() return db.theme or "auto" end, function(v) db.theme = v; ns.Theme:Apply() end)
@@ -24,7 +31,16 @@ function ns:BuildOptions(db)
     UI:Radio(p, { { "account", L.CFG_PROFILE_ACCOUNT }, { "char", L.CFG_PROFILE_CHAR } },
         function() return db.profile or "account" end, function(v) ns:SetProfile(v) end)
 
-    UI:Section(p, L.CFG_HISTORY)
+    UI:Section(p, L.CFG_LANGUAGE)
+    UI:Language(p, ns, db, R)
+
+    UI:Section(p, L.CFG_DATA)
+    UI:Note(p, L.CFG_DATA_NOTE)
+    p.y = p.y - 12
+
+    UI:Support(p)
+
+    p = Tab(L.CFG_HISTORY)
     UI:Check(p, L.CFG_CHAT, nil, function() return db.chat end, function(v) db.chat = v end)
     UI:Check(p, L.CFG_TOOLTIP, nil, function() return db.tooltip end, function(v) db.tooltip = v end)
     UI:Slider(p, L.CFG_MAX, 500, 20000, 500, "%d", function() return db.maxRecords end,
@@ -35,7 +51,8 @@ function ns:BuildOptions(db)
         { L.CFG_CLEAR, function() ns:AskClear() end },
     })
 
-    UI:Section(p, L.CFG_AH)
+    p = Tab(L.TAB_AH, L.CFG_AH)
+    if UI.Tab then UI:Section(p, L.CFG_AH) end
     UI:Note(p, L.CFG_AH_NOTE)
     p.y = p.y - 6
     UI:Check(p, L.CFG_AH_PANEL, nil, function() return db.ahPanel end, function(v) db.ahPanel = v end)
@@ -62,16 +79,13 @@ function ns:BuildOptions(db)
     UI:Buttons(p, {
         { L.CFG_AH_PANEL_RESET, function() ns.Flip:ResetPanel() end },
     })
-    UI:Section(p, L.CFG_CRATES)
+
+    p = Tab(L.CFG_CRATES)
     UI:Check(p, L.CFG_CRATE_TIP, L.CFG_CRATE_TIP_TIP, function() return db.crateTip ~= false end, function(v) db.crateTip = v end)
     UI:Check(p, L.CFG_CRATE_BAG, nil, function() return db.crateBag ~= false end, function(v) db.crateBag = v; ns.Crates:SyncBag() end)
     UI:Buttons(p, { { L.CFG_CRATE_OPEN, function() ns.Crates:Toggle() end } })
 
-    UI:Section(p, L.CFG_DATA)
-    UI:Note(p, L.CFG_DATA_NOTE)
-    p.y = p.y - 12
-
-    UI:Section(p, L.CFG_TOOLS)
+    p = Tab(L.CFG_TOOLS)
     UI:Buttons(p, {
         { L.CFG_STATUS, function() ns:Status() end },
         { L.CFG_PROBE, function() ns:Probe() end },
@@ -80,13 +94,8 @@ function ns:BuildOptions(db)
     -- own row: a 4th button on the line above runs off the panel's right edge
     UI:Buttons(p, { { L.CFG_CRATE_DBG, function() ns.Crates:ShowDebug() end } })
 
-    UI:Section(p, L.CFG_LANGUAGE)
-    UI:Language(p, ns, db, R)
-
-    UI:Support(p)
-
-    ns.optionsPanel = p
-    ns.optionsCategory = UI:Register(p, "Trader")
+    ns.optionsPanel = root
+    ns.optionsCategory = UI:Register(root, "Trader")
 end
 
 function ns:OpenOptions()
