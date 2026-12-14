@@ -60,6 +60,7 @@ function ns:BuildOptions(db)
     })
     UI:Section(p, L.CFG_CRATES)
     UI:Check(p, L.CFG_CRATE_TIP, L.CFG_CRATE_TIP_TIP, function() return db.crateTip ~= false end, function(v) db.crateTip = v end)
+    UI:Check(p, L.CFG_CRATE_BAG, nil, function() return db.crateBag ~= false end, function(v) db.crateBag = v; ns.Crates:SyncBag() end)
     UI:Buttons(p, { { L.CFG_CRATE_OPEN, function() ns.Crates:Toggle() end } })
 
     UI:Section(p, L.CFG_DATA)

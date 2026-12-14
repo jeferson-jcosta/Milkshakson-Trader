@@ -1,7 +1,7 @@
 # Changelog - Milkshakson - Trader
 
 ## Unreleased
-- **Waylaid crates:** mouse over a crate to see, for each bundle it accepts, how many you have (bags and banks) and what the missing part costs at the Auction House, the cheapest marked. The Auction House panel now has two main tabs under it, "Buy & resell" and "Waylaid crates": the crates tab (also `/tr crates` or Options, as a window of its own) lists every crate in your bags with its bundles, cheapest to complete first; "Search" opens the game's Auction House search on that item (you buy there yourself) and "Update prices" searches every bundle while the Auction House is open. Read from the crate's own tooltip. Diagnostic: `/tr debug crates`.
+- **Waylaid crates:** mouse over a crate to see, for each bundle it accepts, how many you have (bags and banks) and what the missing part costs at the Auction House, the cheapest marked. The Auction House panel now has two main tabs under it, "Buy & resell" and "Waylaid crates": the crates tab (also `/tr crates` or Options, as a window of its own) lists every crate in your bags with its bundles, cheapest to complete first; "Search" opens the game's Auction House search on that item (you buy there yourself) and "Update prices" searches every bundle while the Auction House is open. Read from the crate's own tooltip. A crate button above your open backpack (while you carry crates) opens the list anywhere. Diagnostic: `/tr debug crates`.
 
 ## 0.2.1
 - **"Use at your own risk" notice:** the first time the buy & resell panel opens, a card says the addon is still being tested and that every purchase and sale is your decision. Click "I understand" to close it; the orange "beta" tag next to the title shows it again.

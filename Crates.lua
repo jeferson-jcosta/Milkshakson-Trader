@@ -704,6 +704,66 @@ function C:Attach(panel)
 end
 
 ---------------------------------------------------------------------------
+-- A crate button above the open backpack (only while crates are in the bags):
+-- click = the crates window, anywhere (option crateBag, on)
+---------------------------------------------------------------------------
+local bagBtn
+local BAG_HOSTS = { "ContainerFrameCombinedBags", "ContainerFrame1" }
+
+local function BagTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(L.CRATE_TITLE, 1, 0.82, 0)
+    local n, ready = 0, 0
+    for _, c in ipairs(C:Crates()) do
+        n = n + c.count
+        if c.bundles[1] and c.bundles[1].missing == 0 then ready = ready + 1 end
+    end
+    GameTooltip:AddLine(L.CRATE_SUM_N:format(n) .. (ready > 0 and ("  |cff40ff40" .. L.CRATE_SUM_READY:format(ready) .. "|r") or ""), 1, 1, 1)
+    GameTooltip:AddLine(L.CRATE_BAG_TIP, 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+end
+
+function C:SyncBag()
+    local s = S()
+    local host
+    for _, n in ipairs(BAG_HOSTS) do
+        local f = _G[n]
+        if f and f.IsShown and f:IsShown() then host = f; break end
+    end
+    local crates = (host and s and s.crateBag ~= false) and C:Crates() or {}
+    if #crates == 0 then if bagBtn then bagBtn:Hide() end; return end
+    if not bagBtn then
+        bagBtn = CreateFrame("Button", "MilkshaksonTraderCrateBag", UIParent)
+        bagBtn:SetSize(24, 24)
+        bagBtn:SetFrameStrata("HIGH")
+        bagBtn.icon = bagBtn:CreateTexture(nil, "ARTWORK")
+        bagBtn.icon:SetAllPoints()
+        bagBtn.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        bagBtn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        bagBtn:SetScript("OnClick", function() C:Toggle() end)
+        bagBtn:SetScript("OnEnter", BagTip)
+        bagBtn:SetScript("OnLeave", GameTooltip_Hide)
+    end
+    bagBtn.icon:SetTexture(crates[1].icon or "Interface\\Icons\\INV_Crate_01")
+    bagBtn:ClearAllPoints()
+    -- left of ReadyQuests' quest icon (that one sits at -4)
+    bagBtn:SetPoint("BOTTOMRIGHT", host, "TOPRIGHT", -32, 2)
+    bagBtn:Show()
+end
+
+local hookedBags = {}
+local function HookBags()
+    for _, n in ipairs(BAG_HOSTS) do
+        local f = _G[n]
+        if f and f.HookScript and not hookedBags[n] then
+            hookedBags[n] = true
+            f:HookScript("OnShow", function() C:SyncBag() end)
+            f:HookScript("OnHide", function() C:SyncBag() end)
+        end
+    end
+end
+
+---------------------------------------------------------------------------
 -- Events: names from the bags / bank, AH results, redraw
 ---------------------------------------------------------------------------
 local due = false
@@ -726,7 +786,8 @@ ev:SetScript("OnEvent", function(_, event)
     due = true
     C_Timer.After(1, function()
         due = false
-        if event == "BAG_UPDATE_DELAYED" or event == "PLAYER_LOGIN" then C:LearnBags(false) end
+        if event == "PLAYER_LOGIN" then HookBags() end
+        if event == "BAG_UPDATE_DELAYED" or event == "PLAYER_LOGIN" then C:LearnBags(false); C:SyncBag() end
         C:Render()
     end)
 end)
