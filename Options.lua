@@ -66,9 +66,10 @@ function ns:BuildOptions(db)
     UI:Buttons(p, {
         { L.CFG_STATUS, function() ns:Status() end },
         { L.CFG_PROBE, function() ns:Probe() end },
-        { L.CFG_CRATE_DBG, function() ns.Crates:ShowDebug() end },
         { L.CFG_RESET, function() ns:ResetPosition() end },
     })
+    -- own row: a 4th button on the line above runs off the panel's right edge
+    UI:Buttons(p, { { L.CFG_CRATE_DBG, function() ns.Crates:ShowDebug() end } })
 
     UI:Section(p, L.CFG_LANGUAGE)
     UI:Language(p, ns, db, R)
