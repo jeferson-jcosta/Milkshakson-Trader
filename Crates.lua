@@ -83,6 +83,18 @@ function C.Singular(name)
     return (name:gsub("[^%s%-]+", function(w) return Word(w, rules) end))
 end
 
+-- "20 de Pó Onírico" / "20 of Dream Dust": the word between the quantity and the
+-- name is a preposition, not part of the item's name
+local LINKS = { "de", "do", "da", "dos", "das", "of" }
+function C.Strip(name)
+    if type(name) ~= "string" then return name end
+    for _, w in ipairs(LINKS) do
+        local rest = name:match("^" .. w .. "%s+(.+)$") or name:match("^" .. w:upper():sub(1, 1) .. w:sub(2) .. "%s+(.+)$")
+        if rest and rest:find("%S") then return rest end
+    end
+    return name
+end
+
 local function Clean(s)
     return (tostring(s or ""):gsub("|c[nN][^:]*:", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
@@ -95,6 +107,7 @@ function C.Parse(lines)
         if type(text) == "string" and not issecret(text) and text:find("\n") then
             for line in Clean(text):gmatch("[^\n]+") do
                 local qty, name = line:match("^%s*%-%s*(%d+)%s*[xX×]?%s+(.-)%s*$")
+                name = name and C.Strip(name)
                 if qty and name ~= "" then
                     out = out or {}
                     out[#out + 1] = { qty = tonumber(qty), name = name, canon = C.Canon(name) }

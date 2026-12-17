@@ -3,6 +3,7 @@
 ## Unreleased
 - **Options in tabs:** the settings page is grouped in tabs (one subject per tab) instead of one long page; the open tab is kept when you change the language (shared MilkshaksonUI v16).
 - **Crates: "Search prices" finds what "Search" finds.** Both now use one search: the game's own Auction House search box, the item's name when known, else the singular ("Chapéu-de-gelo"), then the name as the crate writes it. Before, "Search prices" used a different search and missed items that "Search" found.
+- **Crates: bundle names without the preposition.** "20 de Pó Onírico" is now the item "Pó Onírico" (also "of" in English), so the name, the "have" count, the price and the Auction House search all use the real item name.
 
 ## 0.3.0
 - The Trader window stays above other windows while it is open.
