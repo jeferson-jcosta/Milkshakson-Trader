@@ -4,7 +4,7 @@
 ## Notes: Trade log, Auction House flipping (buy & resell, vendor flips) and Waylaid Crates helper for Merchant's Favor: what each crate needs, what you have, the cheapest bundle.
 ## Notes-ptBR: Histórico de trocas, revenda na Casa de Leilões (e no vendedor) e ajudante dos Caixotes Extraviados (Moeda Mercantil): o que cada caixote pede, o que você tem, o pacote mais barato.
 ## Author: JJC
-## Version: 0.3.0
+## Version: 0.3.1
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## OptionalDeps: Milkshakson-Translations
 ## SavedVariables: MilkshaksonTraderDB
