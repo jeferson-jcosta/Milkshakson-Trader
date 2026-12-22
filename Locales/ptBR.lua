@@ -406,6 +406,9 @@ L.CRATE_SUM_UNKNOWN = "(+ preços desconhecidos)"
 L.CRATE_VISIT_AH = "Visite a Casa de Leilões para pesquisar preços"
 L.CRATE_BAG_TIP  = "Clique: o que cada caixote aceita, o que você tem e quanto custa o resto."
 L.CFG_CRATE_BAG  = "Botão de caixote acima da mochila (quando houver caixotes)"
+L.CFG_CRATE_BANK = "Abrir a lista de caixotes ao abrir o banco (os caixotes do banco também aparecem)"
+L.CRATE_IN_BANK  = "no banco"
+L.WHATS_NEW      = "Novidades"
 
 -- As abas da janela do Trader (Hub.lua)
 L.HUB_TAB_HISTORY = "Trocas"

@@ -407,6 +407,9 @@ L.CRATE_SUM_UNKNOWN = "(+ unknown prices)"
 L.CRATE_VISIT_AH = "Visit the Auction House to search prices"
 L.CRATE_BAG_TIP  = "Click: what each crate accepts, what you have and what the rest costs."
 L.CFG_CRATE_BAG  = "Crate button above the backpack (while you carry crates)"
+L.CFG_CRATE_BANK = "Open the crates list when you open the bank (crates in the bank are listed too)"
+L.CRATE_IN_BANK  = "in the bank"
+L.WHATS_NEW      = "What's new"
 
 -- The Trader window's tabs (Hub.lua)
 L.HUB_TAB_HISTORY = "Trades"

@@ -38,6 +38,7 @@ function ns:BuildOptions(db)
     UI:Note(p, L.CFG_DATA_NOTE)
     p.y = p.y - 12
 
+    UI:Buttons(p, { { L.WHATS_NEW, function() if ns.ShowWhatsNew then ns:ShowWhatsNew(true) end end } })
     UI:Support(p)
 
     p = Tab(L.CFG_HISTORY)
@@ -83,6 +84,7 @@ function ns:BuildOptions(db)
     p = Tab(L.CFG_CRATES)
     UI:Check(p, L.CFG_CRATE_TIP, L.CFG_CRATE_TIP_TIP, function() return db.crateTip ~= false end, function(v) db.crateTip = v end)
     UI:Check(p, L.CFG_CRATE_BAG, nil, function() return db.crateBag ~= false end, function(v) db.crateBag = v; ns.Crates:SyncBag() end)
+    UI:Check(p, L.CFG_CRATE_BANK, nil, function() return db.crateBank ~= false end, function(v) db.crateBank = v end)
     UI:Buttons(p, { { L.CFG_CRATE_OPEN, function() ns.Crates:Toggle() end } })
 
     p = Tab(L.CFG_TOOLS)

@@ -1,5 +1,9 @@
 # Changelog - Milkshakson - Trader
 
+## 0.4.0
+- **What's new window:** opens once after each update with what changed (Options > General > What's new shows it again; a box in it turns it off).
+- **Waylaid crates in the bank:** opening the bank opens the crates list when you have crates, and the crates kept in the bank are listed too, marked "in the bank" (the game only reads the bank while it is open). The list closes with the bank when the bank opened it. Options > Waylaid crates: "Open the crates list when you open the bank" (on).
+
 ## 0.3.1
 - **Options in tabs:** the settings page is grouped in tabs (one subject per tab) instead of one long page; the open tab is kept when you change the language (shared MilkshaksonUI v16).
 - **Crates: "Search prices" finds what "Search" finds.** Both now use one search: the game's own Auction House search box, the item's name when known, else the singular ("Chapéu-de-gelo"), then the name as the crate writes it. Before, "Search prices" used a different search and missed items that "Search" found.

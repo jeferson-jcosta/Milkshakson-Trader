@@ -38,8 +38,10 @@ end
 local function Money(c) return (ns.Money and ns.Money(c)) or (GetCoinTextureString and GetCoinTextureString(c)) or tostring(c) end
 local function issecret(v) local f = issecretvalue return f ~= nil and f(v) or false end
 
+-- last bag id of the character's bags (backpack 0 .. reagent bag); higher ids are the bank's tabs
 local function BagLast()
-    return (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + ((NUM_REAGENTBAG_SLOTS or 0) > 0 and 1 or 0)
+    if NUM_TOTAL_EQUIPPED_BAG_SLOTS then return NUM_TOTAL_EQUIPPED_BAG_SLOTS end -- already counts the reagent bag
+    return (NUM_BAG_SLOTS or 4) + ((NUM_REAGENTBAG_SLOTS or 0) > 0 and 1 or 0)
 end
 local REAGENT_BAG = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 5
 
@@ -193,20 +195,28 @@ function C:Fill(b)
     return b
 end
 
--- the crates in the bags: { { id, name, count, bundles = {...} } }
+-- the bank is open (the game only reads the bank's slots while it is)
+local bankOpen = false
+function C:BankOpen() return bankOpen end
+
+-- the crates in the bags (and in the bank while it is open):
+-- { { id, name, count, bank = true|nil, bundles = {...} } }
 function C:Crates()
     local list, seen = {}, {}
     if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return list end
-    Slots(0, BagLast(), function(bag, slot, info)
+    local last = BagLast()
+    local function Scan(bag, slot, info)
         local id = info.itemID
-        if seen[id] then seen[id].count = seen[id].count + (info.stackCount or 1); return end
+        local inBank = (bag < 0 or bag > last) or nil
+        local key = id .. (inBank and "b" or "")
+        if seen[key] then seen[key].count = seen[key].count + (info.stackCount or 1); return end
         local _, _, _, _, _, classID = Call(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, id)
         if classID ~= 0 then return end            -- crates are consumables (class 0/8 in game)
         local data = Call(C_TooltipInfo.GetBagItem, bag, slot)
         local bundles = C.Parse(type(data) == "table" and data.lines or nil)
         if bundles then
             local e = { id = id, name = LinkName(info) or ("#" .. id), count = info.stackCount or 1, bundles = bundles,
-                icon = info.iconFileID, quality = info.quality }
+                icon = info.iconFileID, quality = info.quality, bank = inBank }
             for _, b in ipairs(bundles) do C:Fill(b) end
             -- the cheapest to complete first (done = 0), unknown price last
             table.sort(bundles, function(a, b2)
@@ -214,11 +224,18 @@ function C:Crates()
                 if ac ~= bc then return ac < bc end
                 return a.name < b2.name
             end)
-            seen[id] = e
+            seen[key] = e
             list[#list + 1] = e
         end
+    end
+    Slots(0, last, Scan)
+    -- bank, reagent bank, bank tabs, warband bank tabs (bag ids the game gives the bank)
+    if bankOpen then Slots(-3, -1, Scan); Slots(last + 1, 20, Scan) end
+    -- bags first, then the bank; by name
+    table.sort(list, function(a, b)
+        if (a.bank or false) ~= (b.bank or false) then return not a.bank end
+        return a.name < b.name
     end)
-    table.sort(list, function(a, b) return a.name < b.name end)
     return list
 end
 
@@ -607,7 +624,8 @@ local function Draw(v, crates)
         local row = GetRow(v, i)
         Blank(row)
         row.icon:SetTexture(c.icon); row.icon:Show()
-        row.head:SetText(c.name .. (c.count > 1 and (" |cffffffffx" .. c.count .. "|r") or ""))
+        row.head:SetText(c.name .. (c.count > 1 and (" |cffffffffx" .. c.count .. "|r") or "")
+            .. (c.bank and (" |cff66bbff(" .. L.CRATE_IN_BANK .. ")|r") or ""))
         row.cbtn:SetText(queue and L.CRATE_PRICES_BUSY or L.CRATE_PRICES_ONE)
         row.cbtn.crate = c.id
         row.cbtn:SetEnabled(not queue)
@@ -734,14 +752,47 @@ end
 ---------------------------------------------------------------------------
 local due = false
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+-- bank opened: crates there too; opens the crates tab when you have crates (option crateBank)
+local openedByBank = false
+function C:OnBank(open)
+    if open == bankOpen then return end
+    bankOpen = open
+    local s = S()
+    if open then
+        C:LearnBags(true)
+        if s and s.crateBank ~= false and #C:Crates() > 0 and not (frame and frame:IsShown()) then
+            openedByBank = true
+            if ns.Hub then ns.Hub:Open("crates") else C:Show() end
+        end
+    elseif openedByBank then
+        openedByBank = false
+        if frame and frame:IsShown() then frame:Hide() end
+    end
+    C:Render()
+end
+
+local BANKERS = {}
+do
+    local T = Enum and Enum.PlayerInteractionType
+    if T then
+        if T.Banker then BANKERS[T.Banker] = true end
+        if T.AccountBanker then BANKERS[T.AccountBanker] = true end
+    end
+end
+
+for _, e in ipairs({ "PLAYER_LOGIN", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+    "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "ITEM_KEY_ITEM_INFO_RECEIVED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, kind)
     if not S() then return end
-    if event == "BANKFRAME_OPENED" then
-        C:LearnBags(true)
+    if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
+        C:OnBank(event == "BANKFRAME_OPENED")
+        return
+    elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+        if BANKERS[kind] then C:OnBank(event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW") end
+        return
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED"
         or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
         if current then ReadBrowse() end

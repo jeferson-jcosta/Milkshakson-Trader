@@ -32,7 +32,7 @@ Every tab has its own **search box** (item name or ID), and can be **sorted** (n
 
 ## 📦 Waylaid crates
 
-Mouse over a waylaid crate: for each bundle it accepts, how many you already have (bags and banks) and what the missing part costs at the Auction House, the cheapest marked. `/tr crates` lists every crate in your bags; "Search" opens the game's Auction House search (you buy there yourself). Everything is read from the crate's own tooltip.
+Mouse over a waylaid crate: for each bundle it accepts, how many you already have (bags and banks) and what the missing part costs at the Auction House, the cheapest marked. `/tr crates` lists every crate in your bags (and, while the bank is open, the ones in the bank, marked "in the bank"; opening the bank opens the list); "Search" opens the game's Auction House search (you buy there yourself). Everything is read from the crate's own tooltip.
 
 ## ⌨️ Commands
 
